@@ -4,7 +4,6 @@
     1 Hearthstone access enhanced for Windows.zip
     2 Hearthstone access enhanced for Mac.zip
     3 Hearthstone access enhanced sourcecode.zip
-    6.Hearthstone.access.for.Android.zip
 
     python3 release/make-packages.py        (Windows: py release\\make-packages.py)
 
@@ -79,10 +78,6 @@ def main():
     # the source: everything git tracks except the packages themselves
     source = [(p, p, x) for p, x in files.items() if not (p.startswith("release/") and p.endswith(".zip"))]
     package("3 Hearthstone access enhanced sourcecode.zip", "Hearthstone-access-enhanced-source", source)
-
-    android = [(p, p, x) for p, x in files.items() if p.startswith("Resources/android/")]
-    package("6.Hearthstone.access.for.Android.zip", "Hearthstone access for Android",
-            top_level("LICENSE", "README.txt") + android)
 
     # the Mac installer must come out executable
     with zipfile.ZipFile(os.path.join(RELEASE, "2 Hearthstone access enhanced for Mac.zip")) as zf:

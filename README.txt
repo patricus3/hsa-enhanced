@@ -26,6 +26,7 @@ Ready-to-use packages are in release/ and on the releases page (https://github.c
 
 - 1 Hearthstone access enhanced for Windows.zip, 2 Hearthstone access enhanced for Mac.zip, source in 3 Hearthstone access enhanced sourcecode.zip. Both packages contain the same Resources; only the installer differs.
 - 4 Hearthstone access for Mac (port).zip and 5 … sourcecode.zip are the older plain port of Hearthstone Access to the Mac (the mac-port branch), kept for those who want it.
+- HearthstoneAccessMobile.apk is the native Android app (https://github.com/patricus3/hsa-enhanced/releases/latest/download/HearthstoneAccessMobile.apk). It installs Hearthstone from APKPure through Android's package installer and includes touch gesture accessibility. Android confirms each app installation. See Resources/android-app/README.md.
 
 Windows
 -------

@@ -24,7 +24,7 @@ Ready-to-use packages are in [`release/`](release/) and on the [releases page](.
 - **1 Hearthstone access enhanced for Windows.zip**, **2 Hearthstone access enhanced for Mac.zip**, source in **3 Hearthstone access enhanced sourcecode.zip**. Both packages contain the same `Resources`; only the installer differs.
 - **4 Hearthstone access for Mac (port).zip** and **5 … sourcecode.zip** are the older plain port of Hearthstone Access to the Mac (the [`mac-port`](../../tree/mac-port) branch), kept for those who want it.
 
-The **6.Hearthstone.access.for.Android.zip** package is an early Android preview. It includes a PowerShell patcher that can update itself from GitHub, install/update Hearthstone from APKPure, update FusionCore, and build/install the mobile touch accessibility plugin. See [`Resources/android/README.md`](Resources/android/README.md) for requirements and limitations. The mobile plugin currently reads visible Unity controls; board and card announcements are not implemented yet.
+**[Download HearthstoneAccessMobile.apk](../../releases/latest/download/HearthstoneAccessMobile.apk)** for Android. Install that one APK on the phone, allow it to install unknown apps, and enable its accessibility service in Android Settings. It downloads, verifies, and installs Hearthstone's APKPure split package through Android's installer, provides touch gesture navigation, and updates itself from GitHub. Android presents confirmation for app installs and updates. See [`Resources/android-app/README.md`](Resources/android-app/README.md) for setup and device limitations.
 
 ## Windows
 
@@ -54,6 +54,7 @@ No Blizzard code is kept in this repository; the mod is compiled on the player's
 
 - `Resources/enhanced`: the mod (its core: speech, keys, focus, menus, text input; and every screen), compiled against the game's own class library.
 - `Resources/release-version.txt`: the version packaged in a release; keep it synchronized with the release tag so installed updaters can compare versions.
+- `Resources/android-app`: the native Android APK installer and touch accessibility service. Its signing key is private and must be preserved locally for future app updates.
 - `release/make-packages.py`: builds the three packages in `release/` (`python3 release/make-packages.py`, on Windows `py release\make-packages.py`). Use it instead of zipping by hand: a zip made on Windows (Explorer, Compress-Archive) carries no Unix permissions, and macOS then refuses to open `Install Hearthstone access.command` until the player types `chmod +x`.
 - `Resources/tools/port`: a Mono.Cecil tool that hooks the mod into the game's `Assembly-CSharp.dll` (the game's input update and its error messages) and checks every reference against the game's own assemblies.
 - `Resources/strings`: Hearthstone Access's text files (`ACCESSIBILITY.txt` per language), reused with its makers' agreement; texts only, no code.
