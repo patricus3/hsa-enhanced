@@ -24,6 +24,8 @@ Ready-to-use packages are in [`release/`](release/) and on the [releases page](.
 - **1 Hearthstone access enhanced for Windows.zip**, **2 Hearthstone access enhanced for Mac.zip**, source in **3 Hearthstone access enhanced sourcecode.zip**. Both packages contain the same `Resources`; only the installer differs.
 - **4 Hearthstone access for Mac (port).zip** and **5 … sourcecode.zip** are the older plain port of Hearthstone Access to the Mac (the [`mac-port`](../../tree/mac-port) branch), kept for those who want it.
 
+The **6.Hearthstone.access.for.Android.zip** package is an early Android preview. It includes a PowerShell patcher that can update itself from GitHub, install/update Hearthstone from APKPure, update FusionCore, and build/install the mobile touch accessibility plugin. See [`Resources/android/README.md`](Resources/android/README.md) for requirements and limitations. The mobile plugin currently reads visible Unity controls; board and card announcements are not implemented yet.
+
 ## Windows
 
 Requirements: Hearthstone installed with Battle.net, an internet connection during installation. The .NET 8 SDK is downloaded if missing.
