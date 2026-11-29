@@ -26,7 +26,6 @@ Ready-to-use packages are in release/ and on the releases page (https://github.c
 
 - 1 Hearthstone access enhanced for Windows.zip, 2 Hearthstone access enhanced for Mac.zip, source in 3 Hearthstone access enhanced sourcecode.zip. Both packages contain the same Resources; only the installer differs.
 - 4 Hearthstone access for Mac (port).zip and 5 … sourcecode.zip are the older plain port of Hearthstone Access to the Mac (the mac-port branch), kept for those who want it.
-- Android: on hold. A modified Hearthstone cannot log in on Android, because Blizzard's mobile login rejects any copy of the game not signed with Blizzard's own key. The work so far is on the android-patcher-wip branch.
 
 Windows
 -------

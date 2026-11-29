@@ -7,9 +7,4 @@ Resources/voiceover/libHSAVoiceOver.dylib
 # never commit game or Hearthstone Access files (Blizzard code): they only ever land here
 work/
 downloads/
-release/HearthstoneAccessMobile.apk
-release/HearthstoneAccessMobile.apk.idsig
 .DS_Store
-
-# Android patcher: parked on the android-patcher-wip branch; local files (signing key) stay here
-Resources/android-app/
