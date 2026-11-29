@@ -10,3 +10,6 @@ downloads/
 release/HearthstoneAccessMobile.apk
 release/HearthstoneAccessMobile.apk.idsig
 .DS_Store
+
+# Android patcher: parked on the android-patcher-wip branch; local files (signing key) stay here
+Resources/android-app/
