@@ -33,6 +33,13 @@ namespace HSAEnhanced
         static readonly List<PowerTaskList> s_pending = new List<PowerTaskList>();
         static PowerTaskList s_lastCurrent;
         static float s_waitingSince;
+        // task lists out of the processor whose tasks are still running (an attack's damage lands when
+        // the attack hits): when they were first seen so; they end once done, or after a few seconds
+        static readonly Dictionary<PowerTaskList, float> s_finishing = new Dictionary<PowerTaskList, float>();
+        // minions that came into play, and the blocks (origins) that brought them: a keyword they get
+        // from that same block came with them (Divine Shield on summoned Recruits), not "gained"
+        static readonly Dictionary<int, HashSet<int>> s_arrivedBy = new Dictionary<int, HashSet<int>>();
+        static HashSet<int> s_batchOrigins = new HashSet<int>();
         static readonly HashSet<int> s_sheathed = new HashSet<int>(), s_unsheathed = new HashSet<int>(), s_broke = new HashSet<int>();
 
         static bool Enabled
@@ -58,6 +65,7 @@ namespace HSAEnhanced
             s_deferred.Clear(); s_held.Clear(); s_described.Clear(); s_ended.Clear(); s_pending.Clear();
             s_lastCurrent = null;
             s_sheathed.Clear(); s_unsheathed.Clear(); s_broke.Clear();
+            s_finishing.Clear(); s_arrivedBy.Clear(); s_batchOrigins = new HashSet<int>();
             if (gs != null)
                 try { gs.RegisterFriendlyTurnStartedListener(OnFriendlyTurnStarted); } catch (Exception e) { Log.Error(e); }
         }
@@ -91,15 +99,24 @@ namespace HSAEnhanced
 
             // the ones that ended
             var ended = new List<PowerTaskList>();
+            int unfinished = NoneUnfinished;      // the first list still running: none after it ends before it
             foreach (var t in s_pending)
             {
                 if (t == current) continue;
                 if (queue != null && queue.Contains(t)) continue;
+                if (!TasksDone(t))
+                {
+                    float since;
+                    if (!s_finishing.TryGetValue(t, out since)) { s_finishing[t] = Time.unscaledTime; since = Time.unscaledTime; }
+                    if (Time.unscaledTime - since < 5f) { unfinished = Math.Min(unfinished, t.GetId()); continue; }
+                    Log.Info("announce: task list " + t.GetId() + " still not done after 5 seconds; described as it is");
+                }
                 ended.Add(t);
             }
+            if (unfinished != NoneUnfinished) ended.RemoveAll(t => t.GetId() > unfinished);
             if (ended.Count > 0)
             {
-                foreach (var t in ended) { s_pending.Remove(t); s_ended.Add(t); }
+                foreach (var t in ended) { s_pending.Remove(t); s_ended.Add(t); s_finishing.Remove(t); }
                 ended.RemoveAll(t => t.GetTaskList() == null || t.GetTaskList().Count == 0);
                 ended.Sort((a, b) => a.GetId().CompareTo(b.GetId()));
                 if (ended.Count > 0) try { Ended(gs, ended); } catch (Exception e) { Log.Error(e); }
@@ -118,6 +135,13 @@ namespace HSAEnhanced
             if (s_turnStartPending && current == null && !mulligan && BannerShown()) { s_turnStartPending = false; YourTurn(gs); }
             // no turn event (some missions): what was held back is not kept forever
             else if (s_waitingBanner && Time.unscaledTime - s_waitingSince > 10f && gs.IsFriendlySidePlayerTurn() && gs.IsInMainOptionMode()) YourTurn(gs);
+        }
+
+        const int NoneUnfinished = 2147483647;      // (the game's stripped int has no MaxValue)
+
+        static bool TasksDone(PowerTaskList t)
+        {
+            try { return t.AreTasksComplete(); } catch { return true; }
         }
 
         static bool Mulligan()
@@ -304,6 +328,9 @@ namespace HSAEnhanced
         {
             var lines = new List<string>();
             bool canDescribe = s_started;
+            s_batchOrigins = new HashSet<int>();
+            foreach (var t in ended)
+                try { var o = t.GetOrigin(); if (o != null) s_batchOrigins.Add(o.GetId()); } catch { }
             bool quietDamage = false;       // minion against minion: the damage is not said (deaths are)
             Entity source = null;
             foreach (var t in ended)
@@ -702,11 +729,20 @@ namespace HSAEnhanced
                 if (moves) moved.Add(new KeyValuePair<S, S>(b, a));
                 if (!dies && !transforms && !revealed)
                 {
-                    var d = Describe(b, a);
+                    var d = Describe(b, a, CameWith(a.Id));
                     if (!d.Empty) changed[a.Id] = d;
                 }
             }
 
+            // what came into play in this batch, and by which blocks
+            foreach (var a in full.Order)
+            {
+                if (a.Zone != TAG_ZONE.PLAY || !(a.Minion || a.Location)) continue;
+                S b;
+                if (before.TryGetValue(a.Id, out b) && b.Zone == TAG_ZONE.PLAY) continue;
+                s_arrivedBy[a.Id] = new HashSet<int>(s_batchOrigins);
+            }
+            if (s_arrivedBy.Count > 300) s_arrivedBy.Clear();
             parts.Add(NewEntities(before, full));
             parts.Add(Movements(moved, sourceId, full, before));
             // transforms (not in the deck: Dredge reveals are not transforms)
@@ -763,8 +799,18 @@ namespace HSAEnhanced
             return Lines(parts);
         }
 
-        // the changes of one entity, in HSA's order (armor lost first, then damage...)
-        static P Describe(S b, S a)
+        // the entity came into play from a block of this batch: what that block gives it comes with it
+        static bool CameWith(int id)
+        {
+            HashSet<int> by;
+            if (!s_arrivedBy.TryGetValue(id, out by)) return false;
+            foreach (var o in by) if (s_batchOrigins.Contains(o)) return true;
+            return false;
+        }
+
+        // the changes of one entity, in HSA's order (armor lost first, then damage...); cameWith: it was
+        // brought into play by the same block, so keywords it gets are part of its arrival, not news
+        static P Describe(S b, S a, bool cameWith = false)
         {
             var none = new P(null, null);
             if (b.Hero && b.Zone == TAG_ZONE.HAND && a.Zone == TAG_ZONE.PLAY) return none;
@@ -799,6 +845,7 @@ namespace HSAEnhanced
                     string name = null;
                     try { name = Str.Clean(GameStrings.GetKeywordName(k)); } catch { }
                     if (string.IsNullOrEmpty(name)) continue;
+                    if (has && cameWith) continue;
                     (has ? gained : lost).Add(name);
                 }
                 if (!b.Dormant && a.Dormant) add(Pair("ENTITY_BECAME_DORMANT", "MULTIPLE_ENTITIES_BECAME_DORMANT"));
