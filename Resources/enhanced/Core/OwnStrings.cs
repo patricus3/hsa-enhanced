@@ -87,6 +87,12 @@ namespace HSAEnhanced.Core
             { "HSA_ENHANCED_N_OF_M", new[] { "{0} of {1}", "{0} z {1}" } },
             { "HSA_ENHANCED_PROFILE_BEST", new[] { "Best: {0}", "Najlepszy wynik: {0}" } },
             { "HSA_ENHANCED_FUNNY_MUSTACHE", new[] { "Has a funny mustache", "Ma śmieszne wąsy" } },
+            { "HSA_ENHANCED_REPORT_PROMPT", new[] { "Report a problem. Type what went wrong and press Enter, or Escape to cancel. Your game logs and BattleTag go to the mod's author.", "Zgłoś problem. Napisz, co poszło nie tak, i naciśnij Enter, albo Escape, aby anulować. Logi gry i twój BattleTag trafią do autora moda." } },
+            { "HSA_ENHANCED_REPORT_SENDING", new[] { "Sending the report", "Wysyłanie zgłoszenia" } },
+            { "HSA_ENHANCED_REPORT_SENT", new[] { "Report sent. Thank you!", "Zgłoszenie wysłane. Dziękujemy!" } },
+            { "HSA_ENHANCED_REPORT_FAILED", new[] { "The report could not be sent: {0}", "Nie udało się wysłać zgłoszenia: {0}" } },
+            { "HSA_ENHANCED_REPORT_CANCELLED", new[] { "Report cancelled", "Zgłoszenie anulowane" } },
+            { "HSA_ENHANCED_REPORT_BUSY", new[] { "A report is already being sent", "Zgłoszenie jest już wysyłane" } },
             { "HSA_ENHANCED_RANDOM_CARD", new[] { "Random {0} card", "Losowa karta: {0}" } },
             { "HSA_ENHANCED_SHOP_QUANTITY", new[] { "Quantity: {0}", "Ilość: {0}" } },
             { "HSA_ENHANCED_SHOP_QUANTITY_PROMPT", new[] {

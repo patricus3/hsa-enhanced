@@ -143,6 +143,7 @@ namespace HSAEnhanced.Core
             if (top == null) return false;
             if (Typing) return false;
             if (Input.anyKeyDown && Speech.UsingSapi) Speech.Silence();
+            if (HSAEnhanced.Report.Bind.Pressed) { HSAEnhanced.Report.Start(); return true; }
             if (Keys.Help.Pressed) { Speech.Say(top.Help()); return true; }
             bool mine = false;
             try { mine = top.HandleKey(); } catch (Exception e) { Log.Error(e); }

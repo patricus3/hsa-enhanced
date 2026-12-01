@@ -24,18 +24,36 @@ function Ask([string]$text, [uint32]$buttons, [uint32]$icon) {
 $IDYES = 6
 $IDNO = 7
 
+function Log-Update([string]$text) {
+    New-Item -ItemType Directory -Force (Join-Path $Data 'logs') | Out-Null
+    Add-Content -Path (Join-Path $Data 'logs\rebuild.log') -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] $text"
+}
+
+# A release check runs once a day, and also each time Hearthstone is started (a game process this
+# script has not seen before), so a player who only turns the PC on to play still gets the offer.
 function Check-ReleaseUpdate {
     $mine = Join-Path $env:LOCALAPPDATA 'HearthstoneAccess'
     New-Item -ItemType Directory -Force $mine | Out-Null
     $checked = Join-Path $mine 'release-check.txt'
+    $seenGame = Join-Path $mine 'release-check-game.txt'
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+
+    # the game started since the last look: its process id and start time, as text
+    $game = Get-Process Hearthstone -ErrorAction SilentlyContinue | Select-Object -First 1
+    $gameKey = $null
+    if ($game) { try { $gameKey = '{0} {1:o}' -f $game.Id, $game.StartTime } catch { $gameKey = [string]$game.Id } }
+    $newGame = [bool]$gameKey -and (-not (Test-Path $seenGame) -or (Get-Content $seenGame -Raw).Trim() -ne $gameKey)
+
     $lastCheck = 0L
-    if ((Test-Path $checked) -and [long]::TryParse((Get-Content $checked -Raw).Trim(), [ref]$lastCheck) -and ($now - $lastCheck) -lt 86400) { return }
+    $due = -not ((Test-Path $checked) -and [long]::TryParse((Get-Content $checked -Raw).Trim(), [ref]$lastCheck) -and ($now - $lastCheck) -lt 86400)
+    if (-not $due -and -not $newGame) { return }
+    if ($newGame) { Set-Content $seenGame $gameKey }
 
     try {
-        Set-Content $checked $now
         $release = Invoke-RestMethod -UseBasicParsing -Headers @{ 'User-Agent' = 'HearthstoneAccessEnhanced-Updater' } -TimeoutSec 15 `
             -Uri 'https://api.github.com/repos/patricus3/hsa-enhanced/releases/latest'
+        # only a check that reached GitHub counts toward the daily one
+        Set-Content $checked $now
         $latestTag = [string]$release.tag_name
         if ($latestTag -notmatch '^v?(\d+\.\d+\.\d+)$') { throw "Unexpected release tag: $latestTag" }
         $latestVersion = [version]($latestTag -replace '^v', '')
@@ -43,10 +61,13 @@ function Check-ReleaseUpdate {
         $currentText = if (Test-Path $versionFile) { (Get-Content $versionFile -Raw).Trim() } else { '0.0.0' }
         if ($currentText -notmatch '^v?(\d+\.\d+\.\d+)$') { $currentText = '0.0.0' }
         $currentVersion = [version]($currentText -replace '^v', '')
-        if ($latestVersion -le $currentVersion) { return }
+        $why = if ($newGame) { 'game start' } else { 'daily' }
+        if ($latestVersion -le $currentVersion) { Log-Update "release check ($why): $latestTag is the latest, $currentText installed"; return }
 
         $offered = Join-Path $mine 'release-offered.txt'
-        if ((Test-Path $offered) -and (Get-Content $offered -Raw).Trim() -eq $latestTag) { return }
+        # "No" holds for that release only until the next game start, where it is asked again
+        if (-not $newGame -and (Test-Path $offered) -and (Get-Content $offered -Raw).Trim() -eq $latestTag) { return }
+        Log-Update "release check ($why): offering $latestTag, $currentText installed"
         $answer = Ask "Hearthstone Access Enhanced $latestTag is available (you have $currentText). Install it now? Hearthstone will close if it is running. The official update package will be downloaded from GitHub; Windows may ask you to approve the installer." $MB_YESNO $MB_ICONINFO
         if ($answer -ne $IDYES) { Set-Content $offered $latestTag; return }
 
@@ -78,8 +99,7 @@ function Check-ReleaseUpdate {
         Remove-Item $extract -Recurse -Force -ErrorAction SilentlyContinue
         Remove-Item $archive -Force -ErrorAction SilentlyContinue
     } catch {
-        New-Item -ItemType Directory -Force (Join-Path $Data 'logs') | Out-Null
-        Add-Content -Path (Join-Path $Data 'logs\rebuild.log') -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] release update check failed: $($_.Exception.Message)"
+        Log-Update "release update check failed: $($_.Exception.Message)"
     }
 }
 

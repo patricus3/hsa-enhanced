@@ -8,7 +8,7 @@ This project is not affiliated with Blizzard Entertainment or with the Hearthsto
 
 ## What it reads
 
-Every screen is a menu or a list: arrows move, Enter acts, Backspace goes back, F1 tells the keys of the screen you are on.
+Every screen is a menu or a list: arrows move, Enter acts, Backspace goes back, F1 tells the keys of the screen you are on. Ctrl+F1 reports a problem: type what went wrong and press Enter, and your game logs go to the mod's author.
 
 - **Main menu** with every button the box shows, your gold and runestones; **Game Modes**, **Adventures** (books, chapters, missions and why one is locked), **Tavern Brawl**, **Arena** (drafts with full card descriptions and navigable legendary buckets, redrafts and deck editing, I for keyword explanations), **Battlegrounds** (lobby, hero choice, recruit phase, collection), **Mercenaries**, **Journal** (native tabs discovered from the game, Journey story pages, mission objectives, mission selection and reward claims, quests, reward tracks, events and Feats), **Friends**, **Shop** (gold on every page, real money asks twice), **Black Market**, **Darkmoon Faire Treasures**, **Mail**, **Options** (including text battle logs saved in the game's `battle logs` folder), **Credits**.
 - **My Collection**: the book page by page in its class tabs (Tab: next class, number keys: mana, Ctrl+F: search), every card's lines (cost, stats, text, tribe, type, rarity, copies, set), its view (read it, its flavor and related cards, craft or disenchant), I for keyword explanations; Change set, Crafting with its filters and mass disenchant; decks (edit, new with format and recipe, delete, paste, copy), See deck, sideboards (E.T.C., Zilliax), card backs, coins, heroes, pets.

@@ -493,6 +493,14 @@ namespace HSAEnhanced
                 Say(WhyNot(e) ?? Str.Join(Str.Clean(e.GetName()), Str.Unavailable));
                 return;
             }
+            // a card in hand that can also be traded, forged or prepared counts as valid even when its
+            // cost is out of reach: then say so, and which key does the other action
+            if (e.GetZone() == TAG_ZONE.HAND && e.HasDeckAction() && !e.IsPassable() && Unaffordable(e))
+            {
+                Log.Info("match: " + e.GetName() + " costs too much to play; deck action only");
+                Say(Str.Join(Str.Word("GAMEPLAY_PlayErrors_REQ_ENOUGH_MANA"), DeckActionHelp(e)));
+                return;
+            }
             // the sounds a click makes: picking a card up from the hand, an attacker getting ready
             try
             {
@@ -520,8 +528,36 @@ namespace HSAEnhanced
             Log.Info("match: " + e.GetName() + (keyword == GAME_TAG.TAG_NOT_SET ? "" : " (" + keyword + ")"));
             Combat.WhenReady(this, e, () =>
             {
-                if (!InputManager.Get().DoNetworkResponse(e, true, keyword)) Log.Info("match: the game refused " + e.GetName());
+                if (!InputManager.Get().DoNetworkResponse(e, true, keyword)) { Log.Info("match: the game refused " + e.GetName()); SayRefused(e); }
             });
+        }
+
+        // the card's cost is more mana than the player has now
+        static bool Unaffordable(Entity e)
+        {
+            try
+            {
+                var me = GS.GetFriendlySidePlayer();
+                return me != null && e.GetAlternateCost() == TAG_CARD_ALTERNATE_COST.MANA && !e.GetRealTimeCardCostsHealth() && e.GetCost() > me.GetNumAvailableResources();
+            }
+            catch { return false; }
+        }
+
+        // "Press T to trade this card", or the forge / prepare keyword with the key
+        static string DeckActionHelp(Entity e)
+        {
+            if (e.IsForgeable()) return Str.Join(Str.Word("GLOBAL_KEYWORD_FORGE"), Bind.PERFORM_DECK_ACTION.Name);
+            if (e.IsPrepareable()) return Str.Join(Str.Word("GLOBAL_KEYWORD_PREPARE"), Bind.PERFORM_DECK_ACTION.Name);
+            return Speech.S(K.GAMEPLAY_TRADE_CARD_HELP, Bind.PERFORM_DECK_ACTION.Name);
+        }
+
+        // the game would not take the action: why, in the game's words when it has them
+        void SayRefused(Entity e)
+        {
+            if (e.GetZone() == TAG_ZONE.HAND && e.HasDeckAction() && !e.IsPassable() && Unaffordable(e))
+            { Say(Str.Join(Str.Word("GAMEPLAY_PlayErrors_REQ_ENOUGH_MANA"), DeckActionHelp(e))); return; }
+            if (Unaffordable(e) && e.GetZone() == TAG_ZONE.HAND) { Say(Str.Word("GAMEPLAY_PlayErrors_REQ_ENOUGH_MANA")); return; }
+            Say(WhyNot(e) ?? Str.Join(Str.Clean(e.GetName()), Str.Unavailable));
         }
 
         static readonly MethodInfo ErrorDescription = typeof(PlayErrors).GetMethod("GetErrorDescription", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
@@ -606,7 +642,7 @@ namespace HSAEnhanced
             Combat.WhenReady(this, e, () =>
             {
                 GS.SetSelectedOptionPosition(pos);
-                if (!InputManager.Get().DoNetworkResponse(e, true, m_opposingSide ? GAME_TAG.DISGUISED : GAME_TAG.TAG_NOT_SET)) Log.Info("match: the game refused the placement");
+                if (!InputManager.Get().DoNetworkResponse(e, true, m_opposingSide ? GAME_TAG.DISGUISED : GAME_TAG.TAG_NOT_SET)) { Log.Info("match: the game refused the placement"); GS.SetSelectedOptionPosition(0); SayRefused(e); }
             });
         }
         #endregion

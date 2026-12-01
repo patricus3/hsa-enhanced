@@ -405,12 +405,15 @@ namespace HSAEnhanced
                 if (!found.Exists(b => !(b.Target is UberText)))
                 {
                     var root = Root;
-                    // Some popups use a graphic-only Clickable with no text. The normal
-                    // scanner omits it, so route Continue through its PegUIElement handler.
-                    var click = root == null ? null : root.GetComponentInChildren<Clickable>(false);
-                    var peg = click == null ? null : click.GetComponent<PegUIElement>();
-                    if (peg != null)
-                        found.Add(new GameButton { Target = peg, Label = Str.Word("GLOBAL_CONTINUE"), Click = () => Core.Click.Peg(peg) });
+                    // Some popups use a graphic-only button with no text (the Arena's first-time
+                    // slides: a next arrow). The normal scanner omits it, so Continue presses the
+                    // best one by its name; a click blocker (a layer that swallows clicks) is never it
+                    var best = GraphicButton(root);
+                    if (best != null)
+                    {
+                        var target = best;
+                        found.Add(new GameButton { Target = target, Label = Str.Word("GLOBAL_CONTINUE"), Click = () => { Log.Info("popup: continue by " + target.gameObject.name); Ui.Press(target); } });
+                    }
                     else
                         found.Add(new GameButton { Target = root == null ? null : root.transform, Label = Str.Word("GLOBAL_CONTINUE"), Click = () => Core.Click.Mouse(root) });
                 }
@@ -493,6 +496,33 @@ namespace HSAEnhanced
             foreach (var b in Items())
                 if (Labels.IsBack(b.Label)) { Log.Info("back: " + b.Label); b.Click(); return; }
             try { Navigation.GoBack(); } catch (Exception e) { Log.Error(e); }
+        }
+
+        // a popup's graphic-only button: the active Clickables and PegUIElements under it, click
+        // blockers left out, the one whose name says next / continue / OK first; all are logged once
+        static Component GraphicButton(GameObject root)
+        {
+            if (root == null) return null;
+            var all = new List<Component>();
+            foreach (var c in root.GetComponentsInChildren<Component>(false))
+            {
+                if (!(c is Clickable || c is PegUIElement) || c is UberText) continue;
+                if (all.Exists(x => x.gameObject == c.gameObject)) continue;
+                var n = c.gameObject.name.ToLowerInvariant();
+                if (n.Contains("blocker") || n.Contains("block")) continue;
+                all.Add(c);
+            }
+            if (all.Count == 0) return null;
+            string[] good = { "next", "continue", "forward", "arrow", "right", "ok", "done", "confirm", "start", "close", "button" };
+            Func<Component, int> score = c =>
+            {
+                var n = c.gameObject.name.ToLowerInvariant();
+                for (int i = 0; i < good.Length; i++) if (n.Contains(good[i])) return i;
+                return good.Length;
+            };
+            all.Sort((x, y) => score(x) - score(y));
+            Log.Once("popup: graphic buttons " + string.Join(", ", all.ConvertAll(c => c.gameObject.name + " (" + c.GetType().Name + ")").ToArray()));
+            return all[0];
         }
 
         DialogBase Dialog() { return Root == null ? null : Root.GetComponentInParent<DialogBase>() ?? Root.GetComponentInChildren<DialogBase>(); }

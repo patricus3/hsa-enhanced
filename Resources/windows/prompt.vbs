@@ -1,5 +1,5 @@
 ' Started every minute by the "Hearthstone Access prompt" task as the signed-in player. Runs
-' prompt.ps1 without a window; it checks for a release update daily and handles rebuild prompts.
+' prompt.ps1 without a window; it checks for a release update daily and at each game start, and handles rebuild prompts.
 Option Explicit
 Dim fso, shell, data, here
 Set fso = CreateObject("Scripting.FileSystemObject")
