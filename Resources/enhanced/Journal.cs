@@ -622,7 +622,8 @@ namespace HSAEnhanced
         static void AddJourneyMissionDetails(List<string> lines, SpjMissionDataModel mission)
         {
             AddJourneyText(lines, mission.Name);
-            AddJourneyText(lines, mission.Story == null ? null : mission.Story.Text);
+            var storyRecord = GameDbf.SpjStory?.GetRecord(mission.StoryId);
+            AddJourneyText(lines, storyRecord == null ? null : storyRecord.Name.GetString());
             AddJourneyText(lines, mission.Description);
             AddJourneyText(lines, mission.CompletedDescription);
             AddJourneyText(lines, mission.ChoiceDescription);
