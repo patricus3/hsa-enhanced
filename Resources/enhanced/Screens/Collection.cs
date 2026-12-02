@@ -978,13 +978,19 @@ namespace HSAEnhanced
                     Enter = () =>
                     {
                         Log.Info("collection: remove " + def.GetName());
-                        if (tray.RemoveCard(sl.CardID, sl.UnPreferredPremium, deck.IsValidSlot(sl))) Speech.Say(CountNow(), true);
+                        TAG_PREMIUM removePremium;
+                        int removeVariantId;
+                        sl.GetUnpreferredPremiumVariant(out removePremium, out removeVariantId);
+                        if (tray.RemoveCard(sl.CardID, removePremium, removeVariantId, deck.IsValidSlot(sl))) Speech.Say(CountNow(), true);
                         m_next = 0;
                     },
                     Space = hasSideboard ? (Action)(() => OpenSideboard(sl.CardID)) : null,
                     ShiftEnter = () =>
                     {
-                        var card = CM.GetCard(sl.CardID, premium) ?? CM.GetCard(sl.CardID, TAG_PREMIUM.NORMAL);
+                        TAG_PREMIUM cardPremium;
+                        int cardVariantId;
+                        sl.GetPreferredPremiumVariant(out cardPremium, out cardVariantId);
+                        var card = CM.GetCard(sl.CardID, cardPremium, cardVariantId) ?? CM.GetCard(sl.CardID, TAG_PREMIUM.NORMAL, cardVariantId);
                         if (card != null) OpenCraft(display, pm, card); else Speech.Say(A("GLOBAL_CANNOT_DO_THAT"));
                     },
                 });
@@ -1000,14 +1006,14 @@ namespace HSAEnhanced
             if (Sideboard() != null)
             {
                 Log.Info("collection: add to the sideboard " + c.Name);
-                if (Tray.AddCard(def, c.PremiumType, false, null)) Speech.Say(CountNow(), true);
+                if (Tray.AddCard(def, c.PremiumType, c.VariantId, false, null)) Speech.Say(CountNow(), true);
                 else Speech.Say(A("GLOBAL_CANNOT_DO_THAT"), true);
                 return;
             }
             // why the game would refuse it, in its own words
             List<RuleInvalidReason> reasons; List<DeckRule> broken;
             var rules = CM.GetDeckRuleset();
-            if (rules != null && !rules.CanAddToDeck(def, c.PremiumType, deck, out reasons, out broken, DeckRule.RuleType.DECK_SIZE, DeckRule.RuleType.DEATHKNIGHT_RUNE_LIMIT, DeckRule.RuleType.TOURIST_LIMIT)
+            if (rules != null && !rules.CanAddToDeck(def, c.PremiumType, c.VariantId, deck, out reasons, out broken, DeckRule.RuleType.DECK_SIZE, DeckRule.RuleType.DEATHKNIGHT_RUNE_LIMIT, DeckRule.RuleType.TOURIST_LIMIT)
                 && reasons != null && reasons.Count > 0)
             {
                 Speech.Say(Str.Clean(reasons[0].DisplayError), true);
@@ -1015,7 +1021,7 @@ namespace HSAEnhanced
             }
             if (c.OwnedCount <= 0) { Speech.Say(Str.Word("GLUE_COLLECTION_MANAGER_SEARCH_MISSING"), true); return; }
             Log.Info("collection: add " + c.Name);
-            if (Tray.AddCard(def, c.PremiumType, false, null, DeckRule.RuleType.DEATHKNIGHT_RUNE_LIMIT)) Speech.Say(DeckCount(deck), true);
+            if (Tray.AddCard(def, c.PremiumType, c.VariantId, false, null, DeckRule.RuleType.DEATHKNIGHT_RUNE_LIMIT)) Speech.Say(DeckCount(deck), true);
             else Speech.Say(Str.Word("GLUE_COLLECTION_MANAGER_ON_ADD_FULL_DECK_ERROR_TEXT"), true);
         }
 
@@ -1144,7 +1150,7 @@ namespace HSAEnhanced
                 var actor = ((CollectionCardVisual)b.Target).GetActor();
                 var def = actor.GetEntityDef();
                 var premium = actor.GetPremium();
-                var card = CM.GetCard(def.GetCardId(), premium);
+                var card = CM.GetCard(def.GetCardId(), premium, actor.GetVariantID());
                 ids.Append(def.GetCardId()).Append(',');
                 var d = def;
                 list.Add(new Entry
@@ -1234,13 +1240,15 @@ namespace HSAEnhanced
             Speech.Say(A("GLOBAL_CANNOT_DO_THAT"));
         }
 
-        static EntityDef CraftDef(out TAG_PREMIUM premium)
+        static EntityDef CraftDef(out TAG_PREMIUM premium, out int variantId)
         {
             premium = TAG_PREMIUM.NORMAL;
+            variantId = 0;
             var craft = CraftingManager.Get();
             var actor = craft == null ? null : craft.GetShownActor();
             if (actor == null) return null;
             premium = actor.GetPremium();
+            variantId = actor.GetVariantID();
             return actor.GetEntityDef();
         }
 
@@ -1251,11 +1259,12 @@ namespace HSAEnhanced
             var craft = CraftingManager.Get();
             var ui = craft == null ? null : craft.m_craftingUI;
             TAG_PREMIUM premium;
-            var def = CraftDef(out premium);
+            int variantId;
+            var def = CraftDef(out premium, out variantId);
             if (ui == null || def == null) return false;
             var id = def.GetCardId();
             int owned = 0;
-            try { owned = craft.GetNumOwnedIncludePending(id, premium); } catch { }
+            try { owned = craft.GetNumOwnedIncludePending(id, premium, variantId); } catch { }
             // a craft or disenchant went through: said once the game counts it
             if (m_ownedBefore >= 0 && owned != m_ownedBefore)
                 Speech.Say(A(owned > m_ownedBefore ? "SCREEN_COLLECTION_MANAGER_CRAFTING_CRAFT_CARD_DONE" : "SCREEN_COLLECTION_MANAGER_CRAFTING_DISENCHANT_DONE"), true);
@@ -1272,7 +1281,7 @@ namespace HSAEnhanced
                 Add(items, anchor, Str.Join(Ui.ShownText(ui.m_soulboundTitle.Text), Ui.ShownText(ui.m_soulboundDesc.Text)), null);
             else
             {
-                var value = CraftingManager.GetCardValue(id, premium);
+                var value = CraftingManager.GetCardValue(id, premium, variantId);
                 if (owned > 0 && value != null && ui.m_buttonDisenchant != null && ui.m_buttonDisenchant.gameObject.activeInHierarchy)
                 {
                     var b = ui.m_buttonDisenchant;
@@ -1283,7 +1292,7 @@ namespace HSAEnhanced
                     var b = ui.m_buttonCreate;
                     Add(items, b, A("SCREEN_COLLECTION_MANAGER_CRAFTING_CRAFT_CARD_FOR_N_DUST", value.GetBuyValue()), () =>
                     {
-                        var can = craft.CanCraftCardRightNow(def, premium);
+                        var can = craft.CanCraftCardRightNow(def, premium, variantId);
                         if (can == CraftingManager.CanCraftCardResult.NotEnoughDust) { Speech.Say(A("SCREEN_COLLECTION_MANAGER_CRAFTING_CRAFT_CARD_ERROR_NOT_ENOUGH_DUST"), true); return; }
                         if (can == CraftingManager.CanCraftCardResult.TooManyCopies) { Speech.Say(A("SCREEN_COLLECTION_MANAGER_CRAFTING_CRAFT_CARD_ERROR_CARD_LIMIT_REACHED"), true); return; }
                         if (can != CraftingManager.CanCraftCardResult.CanCraft && can != CraftingManager.CanCraftCardResult.CanUpgrade) { Speech.Say(A("GLOBAL_CANNOT_DO_THAT"), true); return; }
@@ -1302,7 +1311,7 @@ namespace HSAEnhanced
             var def = CraftDef(out premium);
             if (def == null) { m_view = "cardview"; return false; }
             int owned = 0;
-            try { owned = CraftingManager.Get().GetNumOwnedIncludePending(def.GetCardId(), premium); } catch { }
+            try { owned = CraftingManager.Get().GetNumOwnedIncludePending(def.GetCardId(), premium, variantId); } catch { }
             key = "readcard:" + def.GetCardId();
             title = "";
             var lines = CardLines(def, premium, null, owned, true);
@@ -1582,7 +1591,7 @@ namespace HSAEnhanced
             if (m_list != null && m_menu == null) return ListKeys();
             if (m_menu == null) return false;
             if (m_view == "deckmenu" && Keys.Back.Pressed) return true;
-            if (m_view == "cardview" && KeyI.Pressed) { TAG_PREMIUM p; CombatCards.SayKeywords(CraftDef(out p)); return true; }
+            if (m_view == "cardview" && KeyI.Pressed) { TAG_PREMIUM p; int variantId; CombatCards.SayKeywords(CraftDef(out p, out variantId)); return true; }
             if (m_view == "deckmenu" && Editing)
             {
                 if (KeyC.Pressed) { OpenBook("deckmenu"); return true; }
