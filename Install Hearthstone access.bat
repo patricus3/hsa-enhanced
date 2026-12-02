@@ -6,10 +6,12 @@ setlocal
 net session >nul 2>&1
 if errorlevel 1 (
     echo Asking for administrator rights, the game is in Program Files...
+    set "HSA_SELF=%~f0"
     if "%~1"=="" (
-        powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
+        powershell -NoProfile -Command "Start-Process -FilePath $env:HSA_SELF -Verb RunAs"
     ) else (
-        powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -ArgumentList '%*' -Verb RunAs"
+        set "HSA_ARGS=%*"
+        powershell -NoProfile -Command "Start-Process -FilePath $env:HSA_SELF -ArgumentList $env:HSA_ARGS -Verb RunAs"
     )
     exit /b
 )

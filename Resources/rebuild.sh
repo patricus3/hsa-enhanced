@@ -35,10 +35,10 @@ dotnet build -c Release -v q "$ROOT/enhanced" -p:GameManaged="$MANAGED" -p:GameA
 ENH="$WORK/enh/bin/HSAEnhanced.dll"
 port hook "$WORK/out/Assembly-CSharp.dll" "$ENH" "$WORK/out/Assembly-CSharp.dll" "$MANAGED" --without-hsa
 cp "$WORK/out/Assembly-CSharp.dll" "$ENH" "$WORK/enh/check/"
-enow=$(port check "$WORK/enh/check/Assembly-CSharp.dll" "$WORK/enh/check" "$MANAGED" "$(dirname "$TOLK")" | tail -1 | awk '{print $2}')
+enow=$(port check "$WORK/enh/check/Assembly-CSharp.dll" "$WORK/enh/check" "$MANAGED" "$(dirname "$TOLK")" | tee "$WORK/enh/check-hooked.log" | tail -1 | awk '{print $2}')
 eadd=$(port check "$WORK/enh/check/HSAEnhanced.dll" "$WORK/enh/check" "$MANAGED" | tee "$WORK/enh/check.log" | tail -1 | awk '{print $2}')
 echo "unresolved: game $base, hooked $enow, mod $eadd"
-{ [ "$enow" -le "$base" ] && [ "$eadd" -eq 0 ]; } || { echo "the build has unresolved references, see $WORK/enh/check.log"; exit 1; }
+{ [ "$enow" -le "$base" ] && [ "$eadd" -eq 0 ]; } || { echo "the build has unresolved references, see $WORK/enh/check-hooked.log and $WORK/enh/check.log"; exit 1; }
 
 echo "Installing into $DEST"
 STAGE="$(mktemp -d "$GAME/.hsa-stage.XXXXXX")"

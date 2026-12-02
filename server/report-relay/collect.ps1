@@ -58,21 +58,30 @@ try {
 
 foreach ($r in @($list)) {
     if (-not $r -or $r.id -notmatch '^[0-9a-f]{16}$') { continue }
+    $folder = $null
     try {
         $when = [DateTimeOffset]::FromUnixTimeSeconds([long]$r.time).LocalDateTime
         $who = if ($r.name) { $r.name } else { 'unknown player' }
-        $safe = ($who -replace '[\\/:*?"<>|]', '_')
+        $safe = ($who -replace '[\x00-\x1f\\/:*?"<>|\[\]]', '_').Trim(' ', '.')
+        if (-not $safe) { $safe = 'unknown player' }
         $folder = Join-Path $Inbox ("{0:yyyy-MM-dd HH.mm} {1}" -f $when, $safe)
-        $n = 2; $base = $folder; while (Test-Path $folder) { $folder = "$base ($n)"; $n++ }
-        New-Item -ItemType Directory -Force $folder | Out-Null
+        $n = 2; $base = $folder; while (Test-Path -LiteralPath $folder) { $folder = "$base ($n)"; $n++ }
+        New-Item -ItemType Directory -Force -Path $folder | Out-Null
         $zip = Join-Path $folder 'report.zip'
         [IO.File]::WriteAllBytes($zip, [HsaRelay]::Call('GET', "$Relay/inbox/$($r.id)", $token))
-        Expand-Archive -LiteralPath $zip -DestinationPath $folder -Force
-        Remove-Item $zip -Force
+        try {
+            Expand-Archive -LiteralPath $zip -DestinationPath $folder -Force
+            Remove-Item -LiteralPath $zip -Force
+        } catch {
+            Log "report $($r.id) archive invalid, kept raw zip at $zip ($($_.Exception.Message))"
+        }
         [void][HsaRelay]::Call('DELETE', "$Relay/inbox/$($r.id)", $token)
         Log "report $($r.id) from $who saved to $folder"
         $note = if ($r.note) { $r.note } else { '(no description)' }
         $ver = if ($r.version) { " (mod $($r.version))" } else { '' }
         Notify "Hearthstone Access problem report from $who$ver" "$note`nSaved in Documents\HSA reports\$(Split-Path $folder -Leaf)"
-    } catch { Log "report $($r.id) failed: $($_.Exception.Message)" }
+    } catch {
+        if ($folder -and (Test-Path -LiteralPath $folder)) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue }
+        Log "report $($r.id) failed: $($_.Exception.Message)"
+    }
 }

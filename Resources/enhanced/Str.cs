@@ -44,17 +44,18 @@ namespace HSAEnhanced
 
         // Spoken form of on-screen text: markup and the "<PH>" placeholder marker removed
         static readonly System.Text.RegularExpressions.Regex GameKey = new System.Text.RegularExpressions.Regex("^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$");
+        static readonly System.Text.RegularExpressions.Regex UnresolvedGameKey = new System.Text.RegularExpressions.Regex("^(GLOBAL|GLUE|GAMEPLAY|PRESENCE|TUTORIAL|MISSION|ACCESSIBILITY|VO|STORE|COLLECTION|TB|FB|BACON|MERCENARIES|LETTUCE|HSA)_");
 
         internal static string Clean(string text)
         {
             if (string.IsNullOrEmpty(text)) return "";
             // a text that is still the game's string key (the game looks it up when it draws it): its
-            // text, and nothing when the game has none (then it shows nothing either)
+            // text, and nothing when the game has none (only for game-table prefixes, not user names)
             var key = text.Trim();
             if (GameKey.IsMatch(key))
             {
-                if (!GameStrings.HasKey(key)) return "";
-                text = GameStrings.Get(key);
+                if (GameStrings.HasKey(key)) text = GameStrings.Get(key);
+                else if (UnresolvedGameKey.IsMatch(key)) return "";
             }
             text = Placeholder.Replace(text, "");
             text = Core.Speech.Curate(text);

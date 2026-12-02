@@ -390,7 +390,7 @@ namespace HSAEnhanced
             }
 
             if (item.ItemStock != 0 && !item.IsLocked)
-                m_menu.AddOption(Str.Words(Str.Word("GLOBAL_BUTTON_BUY", "GLUE_STORE_BUY_TEXT"), AccessibleBlackMarket.Price(item.TotalPrice == null ? 0 : item.TotalPrice.Amount)),
+                m_menu.AddOption(() => Str.Words(Str.Word("GLOBAL_BUTTON_BUY", "GLUE_STORE_BUY_TEXT"), AccessibleBlackMarket.Price(Item == null || Item.TotalPrice == null ? 0 : Item.TotalPrice.Amount)),
                     () => Send("PRODUCTBUYBUTTON_CLICKED"));
 
             // haggling is offered during the grace period, once per item

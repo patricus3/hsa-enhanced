@@ -34,7 +34,8 @@ namespace HSAEnhanced
             {
                 var scenes = SceneMgr.Get();
                 return s_ui != null && (s_ui.OpeningJourney || s_ui.JourneyOpened)
-                    && scenes != null && scenes.GetMode() == SceneMgr.Mode.JOURNAL;
+                    && scenes != null && (scenes.GetMode() == SceneMgr.Mode.JOURNAL
+                        || (s_ui.OpeningJourney && scenes.IsModeRequested(SceneMgr.Mode.JOURNAL)));
             }
         }
 
@@ -78,6 +79,7 @@ namespace HSAEnhanced
             }
             var ui = s_ui;
             s_ui = null;
+            JournalUI.ClearCurrent(ui);
             Core.Focus.Pop(ui);
         }
 
@@ -200,18 +202,19 @@ namespace HSAEnhanced
         // after a request the game's data changes when the server answers: the menu is read again
         void RebuildSoon()
         {
-            Core.Jobs.Run(RebuildAfter(Index));
+            Core.Jobs.Run(RebuildAfter());
         }
 
-        IEnumerator RebuildAfter(int at)
+        IEnumerator RebuildAfter()
         {
             yield return new WaitForSecondsRealtime(1.5f);
-            if (!ReferenceEquals(this, s_current) || m_rebuild == null) yield break;
+            if (!Journal.Active || !Core.Focus.Has(this) || !ReferenceEquals(this, s_current) || m_rebuild == null) yield break;
             m_rebuild();
-            if (m_menu != null) m_menu.Index = at;
         }
 
         static JournalUI s_current;
+
+        internal static void ClearCurrent(JournalUI ui) { if (ReferenceEquals(s_current, ui)) s_current = null; }
 
 
         void Info(Core.Menu menu, string text)
@@ -285,6 +288,7 @@ namespace HSAEnhanced
                         Core.Jobs.Run(OpenJourneyAfterTabChange());
                     }
                     else if (selectedName == "Event") ShowEvent(0);
+                    else if (selectedName == "TavernGuide") ShowTavernGuide(0);
                     else if (selectedName == "Quest") ShowQuests(false, 0);
                     else if (selectedName == "Reward") ShowTrack(MainTrack(), false, 0);
                     else if (selectedName == "Achievment") ShowCategories(0);
@@ -371,6 +375,7 @@ namespace HSAEnhanced
             string text = null;
             if (name == "Campaign") text = Str.Word("GLUE_PROGRESSION_JOURNEY_TAB_TITLE", "GLUE_JOURNEY_TITLE");
             else if (name == "Event") text = Journal.Word("GLUE_PROGRESSION_EVENT_TAB_TITLE");
+            else if (name == "TavernGuide") text = Journal.Word("GLUE_PROGRESSION_TAVERN_GUIDE_TITLE");
             else if (name == "Quest") text = Journal.Word("GLUE_PROGRESSION_QUESTS_TITLE");
             else if (name == "Reward") text = Journal.Word("GLUE_PROGRESSION_REWARDS_TITLE");
             else if (name == "Achievment") text = AchievementsTitle();
@@ -522,7 +527,8 @@ namespace HSAEnhanced
                 if (Ref.Get<bool>(meta, "m_EventActive") || Ref.Get<bool>(meta, "m_EventTabActive")) return true;
                 try { return SpecialEventManager.Get()?.GetCurrentSpecialEvent(true) != null; } catch { return false; }
             }
-            if (name == "ApprenticeTrack" || name == "TavernGuide") return false;
+            if (name == "ApprenticeTrack") return false;
+            if (name == "TavernGuide") return TavernGuideActive();
             // The game can expose Journey before its story/page data has loaded. Keep
             // its native tab discoverable; selecting it waits for the book to open.
             if (name == "Campaign") return true;
@@ -548,7 +554,7 @@ namespace HSAEnhanced
             SPJQuestBook book = null;
             for (int i = 0; i < 40; i++)
             {
-                if (!ReferenceEquals(m_menu, tabsMenu)) { OpeningJourney = false; yield break; }
+                if (!Journal.Active || !Core.Focus.Has(this) || !ReferenceEquals(m_menu, tabsMenu)) { OpeningJourney = false; yield break; }
                 var spj = SPJWidget.Get();
                 book = spj == null ? null : spj.QuestBook;
                 if (book != null && book.IsOpen && book.BookDataModel != null && book.ActiveStoryDataModel != null) break;
@@ -568,6 +574,7 @@ namespace HSAEnhanced
                 yield break;
             }
             OpeningJourney = false;
+            if (!Journal.Active || !Core.Focus.Has(this)) yield break;
             JourneyOpened = true;
             if (ReferenceEquals(m_menu, tabsMenu)) ShowJourney(0);
         }
@@ -686,9 +693,11 @@ namespace HSAEnhanced
 
         IEnumerator RefreshAfterJourneyPageTurn(SPJQuestBook book, int at)
         {
+            var prev = m_menu;
             yield return null;
             for (int i = 0; i < 100 && Ref.Get<bool>(book, "m_isTurningPage"); i++)
                 yield return new WaitForSecondsRealtime(.1f);
+            if (!Journal.Active || !Core.Focus.Has(this) || !ReferenceEquals(m_menu, prev)) yield break;
             if (book != null && book.ActiveStoryDataModel != null) ShowJourney(at);
         }
 
@@ -1009,9 +1018,8 @@ namespace HSAEnhanced
                 menu.AddOption(Str.Words(Journal.Word("GLUE_BACON_REROLL"), quest.RerollCount.ToString()), () =>
                 {
                     if (!Journal.Online(this)) return;
-                    Reroll(quest.QuestId);
                     m_rebuild = () => ShowQuests(eventOnly, 0);
-                    RebuildSoon();
+                    Reroll(quest.QuestId, RebuildSoon);
                 });
             if (quest.Abandonable)
                 menu.AddOption(Journal.Word("GLUE_PROGRESSION_ABANDON_QUEST_HEADER"), () => AskAbandon(quest, eventOnly));
@@ -1021,16 +1029,16 @@ namespace HSAEnhanced
 
         // the quest's tile rerolls it, as its reroll button does (with its animation and sound): the
         // game's journal goes to its Quests tab for the tile to be there; with no tile, straight away
-        static void Reroll(int questId)
+        static void Reroll(int questId, Action afterSend)
         {
-            if (RerollByTile(questId)) return;
+            if (RerollByTile(questId)) { if (afterSend != null) afterSend(); return; }
             GameTab("QUEST_SELECTED");
-            Core.Jobs.Run(RerollWhenTile(questId));
+            Core.Jobs.Run(RerollWhenTile(questId, afterSend));
         }
 
-        static QuestTile Tile(int questId)
+        static Hearthstone.Progression.QuestTile Tile(int questId)
         {
-            foreach (var tile in UnityEngine.Object.FindObjectsOfType<QuestTile>())
+            foreach (var tile in UnityEngine.Object.FindObjectsOfType<Hearthstone.Progression.QuestTile>())
             {
                 var widget = tile == null ? null : Ref.Get<Hearthstone.UI.Widget>(tile, "m_widget");
                 QuestDataModel model = null;
@@ -1050,16 +1058,17 @@ namespace HSAEnhanced
             return true;
         }
 
-        static IEnumerator RerollWhenTile(int questId)
+        static IEnumerator RerollWhenTile(int questId, Action afterSend)
         {
             var until = Time.unscaledTime + 3f;
             while (Time.unscaledTime < until)
             {
                 yield return null;
-                if (RerollByTile(questId)) yield break;
+                if (RerollByTile(questId)) { if (afterSend != null) afterSend(); yield break; }
             }
             Log.Info("journal: reroll quest " + questId + " (no tile)");
             QuestManager.Get().RerollQuest(questId);
+            if (afterSend != null) afterSend();
         }
 
         // the game's journal behind ours: one of its tabs, as its tab button selects it
@@ -1457,11 +1466,10 @@ namespace HSAEnhanced
             // as its cell's Claim button does (its animation and sound): the game's journal goes to its
             // achievements, whose section ours has selected; with no cell, straight away
             GameTab("ACHIEVEMENT_SELECTED");
-            Core.Jobs.Run(ClaimWhenCell(a.ID));
-            RebuildSoon();
+            Core.Jobs.Run(ClaimWhenCell(a.ID, RebuildSoon));
         }
 
-        static IEnumerator ClaimWhenCell(int id)
+        static IEnumerator ClaimWhenCell(int id, Action afterSend)
         {
             var until = Time.unscaledTime + 3f;
             while (Time.unscaledTime < until)
@@ -1474,12 +1482,14 @@ namespace HSAEnhanced
                     if (model == null || model.ID != id) continue;
                     Log.Info("journal: claim achievement " + id + " by its cell");
                     widget.TriggerEvent("CODE_CLAIM_ACHIEVEMENT");
+                    if (afterSend != null) afterSend();
                     yield break;
                 }
                 yield return null;
             }
             Log.Info("journal: claim achievement " + id + " (no cell)");
             AchievementManager.Get().ClaimAchievementReward(id);
+            if (afterSend != null) afterSend();
         }
         #endregion
 

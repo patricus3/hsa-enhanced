@@ -174,7 +174,7 @@ static class Match
                 var cu = ClassUniverse(h.cls, wts, mts);
                 var declaredNames = wts.SelectMany(t => t.Methods.Where(m => sel.Contains(m.FullName)).Select(m => m.Name.StartsWith("get_") || m.Name.StartsWith("set_") ? m.Name.Substring(4) : m.Name)
                     .Concat(t.Fields.Select(f => f.Name)).Concat(new[] { t.Name })).ToHashSet();
-                foreach (var (t, _) in h.gained.Where(kv => cu.Contains(kv.Key) && !declaredNames.Contains(kv.Key) && !kv.Key.StartsWith("S:") == true || kv.Key.StartsWith("S:")))
+                foreach (var (t, _) in h.gained.Where(kv => cu.Contains(kv.Key) && (!declaredNames.Contains(kv.Key) || kv.Key.StartsWith("S:"))))
                     if (!declaredNames.Contains(t) && !selW.Any(m => Count(m).GetValueOrDefault(t) > (mIdx.TryGetValue(NormCg(m.FullName), out var mm) ? Count(mm).GetValueOrDefault(t) : 0))) miss.Add("+" + t);
                 foreach (var (t, _) in h.lost.Where(kv => cu.Contains(kv.Key)))
                     if (!selW.Any(m => mIdx.TryGetValue(NormCg(m.FullName), out var mm) && Count(mm).GetValueOrDefault(t) > Count(m).GetValueOrDefault(t))) miss.Add("-" + t);

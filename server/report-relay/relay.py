@@ -15,6 +15,7 @@ Standard library only.
 """
 import base64
 import hmac
+import io
 import json
 import os
 import secrets
@@ -22,6 +23,7 @@ import ssl
 import sys
 import threading
 import time
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -36,6 +38,9 @@ PER_IP_HOUR = 6                      # reports one address may send in an hour
 lock = threading.Lock()
 reports = {}                          # id -> dict(time, name, note, ip, data)
 recent = {}                           # ip -> [times]
+inflight_count = 0
+inflight_bytes = 0
+inflight_ip = {}                      # ip -> active POST count
 
 
 def log(text):
@@ -47,7 +52,9 @@ def decode_header(value, limit):
     if not value:
         return ""
     try:
-        return base64.b64decode(value, validate=True).decode("utf-8", "replace")[:limit]
+        text = base64.b64decode(value, validate=True).decode("utf-8", "replace")
+        text = "".join(ch for ch in text if ord(ch) >= 32 and ord(ch) != 127)
+        return text[:limit]
     except Exception:
         return ""
 
@@ -66,6 +73,20 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "hsa-report-relay"
     sys_version = ""
     timeout = 60  # a stalled upload is dropped
+
+    def setup(self):
+        self._handshake_ok = True
+        super().setup()
+        try:
+            self.connection.do_handshake()
+        except (ssl.SSLError, OSError):
+            self._handshake_ok = False
+            self.close_connection = True
+
+    def handle(self):
+        if not getattr(self, "_handshake_ok", True):
+            return
+        super().handle()
 
     def log_message(self, fmt, *args):
         pass  # no per-request logs: they would carry players' addresses
@@ -94,44 +115,69 @@ class Handler(BaseHTTPRequestHandler):
         if length <= 0 or length > MAX_REPORT:
             return self.reply(413, b"too large")
         ip = self.client_address[0]
+        global inflight_count, inflight_bytes
         with lock:
             expire()
-            if len(recent.get(ip, [])) >= PER_IP_HOUR:
+            if len(recent.get(ip, [])) + inflight_ip.get(ip, 0) >= PER_IP_HOUR:
                 return self.reply(429, b"too many reports, try later")
             total = sum(len(v["data"]) for v in reports.values())
-            if len(reports) >= MAX_REPORTS or total + length > MAX_TOTAL:
+            if len(reports) + inflight_count >= MAX_REPORTS or total + inflight_bytes + length > MAX_TOTAL:
                 return self.reply(507, b"inbox full")
-        data = self.rfile.read(length)
-        if len(data) != length or not data.startswith(b"PK"):
-            return self.reply(400)
-        rid = secrets.token_hex(8)
-        with lock:
-            reports[rid] = {
-                "time": time.time(),
-                "name": decode_header(self.headers.get("X-HSA-Name"), 80),
-                "note": decode_header(self.headers.get("X-HSA-Note"), 300),
-                "version": decode_header(self.headers.get("X-HSA-Version"), 40),
-                "data": data,
-            }
-            recent.setdefault(ip, []).append(time.time())
-            waiting = len(reports)
+            inflight_count += 1
+            inflight_bytes += length
+            inflight_ip[ip] = inflight_ip.get(ip, 0) + 1
+        try:
+            data = self.rfile.read(length)
+            if len(data) != length or not data.startswith(b"PK"):
+                return self.reply(400)
+            try:
+                with zipfile.ZipFile(io.BytesIO(data)) as zf:
+                    if not zf.namelist():
+                        return self.reply(400)
+            except zipfile.BadZipFile:
+                return self.reply(400)
+            rid = secrets.token_hex(8)
+            with lock:
+                reports[rid] = {
+                    "time": time.time(),
+                    "name": decode_header(self.headers.get("X-HSA-Name"), 80),
+                    "note": decode_header(self.headers.get("X-HSA-Note"), 300),
+                    "version": decode_header(self.headers.get("X-HSA-Version"), 40),
+                    "data": data,
+                }
+                recent.setdefault(ip, []).append(time.time())
+                waiting = len(reports)
+        finally:
+            with lock:
+                inflight_count -= 1
+                inflight_bytes -= length
+                left = inflight_ip.get(ip, 1) - 1
+                if left <= 0:
+                    inflight_ip.pop(ip, None)
+                else:
+                    inflight_ip[ip] = left
         log(f"report {rid}: {len(data)} bytes ({waiting} waiting)")
         self.reply(200, b"ok")
 
     def do_GET(self):
         if not self.owner():
             return self.reply(404)
+        body = None
+        ctype = None
         with lock:
             expire()
             if self.path == "/inbox":
                 items = [{"id": r, "time": int(v["time"]), "name": v["name"], "note": v["note"],
                           "version": v["version"], "size": len(v["data"])} for r, v in reports.items()]
-                return self.reply(200, json.dumps(items).encode(), "application/json")
-            if self.path.startswith("/inbox/"):
+                body = json.dumps(items).encode()
+                ctype = "application/json"
+            elif self.path.startswith("/inbox/"):
                 item = reports.get(self.path[7:])
-                if item is None:
-                    return self.reply(404)
-                return self.reply(200, item["data"], "application/zip")
+                if item is not None:
+                    body = item["data"]
+                    ctype = "application/zip"
+        if body is not None:
+            return self.reply(200, body, ctype)
         self.reply(404)
 
     def do_DELETE(self):
@@ -150,7 +196,7 @@ def main():
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(os.path.join(HERE, CONF["cert"]), os.path.join(HERE, CONF["key"]))
-    server.socket = ctx.wrap_socket(server.socket, server_side=True)
+    server.socket = ctx.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
     log(f"listening on {CONF['port']}")
     server.serve_forever()
 

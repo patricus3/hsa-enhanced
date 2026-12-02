@@ -115,7 +115,11 @@ namespace HSAEnhanced
         // the game's green / yellow glow (playable, can attack, usable); a location: in play and not exhausted
         static bool Ready(Card card, Entity e)
         {
-            if (e.IsLocation()) return e.GetZone() == TAG_ZONE.PLAY && !e.IsExhausted() && e.IsControlledByFriendlySidePlayer();
+            if (e.IsLocation() && e.GetZone() == TAG_ZONE.PLAY)
+            {
+                var gs = GameState.Get();
+                return gs != null && gs.IsFriendlySidePlayerTurn() && gs.HasResponse(e);
+            }
             var actor = card.GetActor();
             if (actor == null) return false;
             var state = actor.GetActorStateType();

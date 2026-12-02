@@ -148,6 +148,7 @@ namespace HSAEnhanced
             else lines.Add(Speech.S("ACCESSIBILITY_UI_CHEST_REWARD_DISPLAY_HELP", Keys.Enter.Name));
             EndMatch.Tell(key, lines, "endscreen tutorial");
             m_at = m_items.Count - 1;
+            m_line = 0;
         }
 
         // Enter on the tutorial progress screen: its Play button, else its reward chest
@@ -280,6 +281,8 @@ namespace HSAEnhanced
             if (Keys.End.Pressed) { Move(n - 1); return true; }
             if (n == 0) return Keys.Back.Pressed;
             var lines = m_items[Math.Max(0, Math.Min(m_at, n - 1))].Lines;
+            if (lines.Count > 0) m_line = Math.Max(0, Math.Min(m_line, lines.Count - 1));
+            else m_line = 0;
             if (Keys.ShiftUp.Pressed) { if (lines.Count > 0) Say(lines[Math.Min(m_line, lines.Count - 1)], true); return true; }
             if (Keys.ShiftDown.Pressed) { for (int i = m_line; i < lines.Count; i++) Say(lines[i]); m_line = Math.Max(0, lines.Count - 1); return true; }
             if (Keys.Down.Pressed) { if (m_line + 1 < lines.Count) Say(lines[++m_line], true); return true; }

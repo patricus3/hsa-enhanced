@@ -62,6 +62,7 @@ namespace HSAEnhanced
             s_canSnapshot = s_started = s_turnStarted = s_waitingBanner = s_turnStartPending = false;
             s_prevStep = TAG_STEP.INVALID;
             s_lastTurn = 0;
+            s_yourTurnAnnounced = 0;
             s_deferred.Clear(); s_held.Clear(); s_described.Clear(); s_ended.Clear(); s_pending.Clear();
             s_lastCurrent = null;
             s_sheathed.Clear(); s_unsheathed.Clear(); s_broke.Clear();
@@ -379,7 +380,7 @@ namespace HSAEnhanced
                 if (s_lastTurn > 0 && s_turnStarted && step != TAG_STEP.MAIN_END)
                 {
                     lines.Add(A("GAMEPLAY_TURN_ENDED"));
-                    TurnEnded(gs);
+                    TurnEnded(gs, true);
                 }
                 s_lastTurn = turn;
                 s_turnStarted = false;
@@ -391,7 +392,7 @@ namespace HSAEnhanced
                 if (changed && s_turnStarted)
                 {
                     lines.Add(A("GAMEPLAY_TURN_ENDED"));
-                    TurnEnded(gs);
+                    TurnEnded(gs, false);
                     s_turnStarted = false;
                     s_canSnapshot = true;
                 }
@@ -431,11 +432,17 @@ namespace HSAEnhanced
 
         // ---- turns --------------------------------------------------------------------------------
 
+        static int s_yourTurnAnnounced;
+
         static void TurnChange(GameState gs, List<string> lines)
         {
             if (s_turnStarted) return;
             s_turnStarted = true;
-            if (gs.IsFriendlySidePlayerTurn()) { Wait(); return; }
+            if (gs.IsFriendlySidePlayerTurn())
+            {
+                if (gs.GetTurn() != s_yourTurnAnnounced) Wait();
+                return;
+            }
             lines.Add(A("GAMEPLAY_OPPONENT_TURN"));
         }
 
@@ -443,6 +450,8 @@ namespace HSAEnhanced
         {
             s_waitingBanner = false;
             s_turnStarted = true;
+            s_yourTurnAnnounced = gs.GetTurn();
+            if (s_yourTurnAnnounced > s_lastTurn) s_lastTurn = s_yourTurnAnnounced;
             // Changes collected while waiting for the turn banner belong to the previous
             // turn boundary (for example, "Turn ended"). Speak them before announcing
             // the new turn so the narration follows the game's event order.
@@ -459,7 +468,7 @@ namespace HSAEnhanced
         }
 
         // weapons sheathed / drawn at the turn change: their heroes' attack swing is not said
-        static void TurnEnded(GameState gs)
+        static void TurnEnded(GameState gs, bool alreadyAdvanced)
         {
             try
             {
@@ -467,7 +476,8 @@ namespace HSAEnhanced
                 foreach (var p in new[] { gs.GetFriendlySidePlayer(), gs.GetOpposingSidePlayer() })
                 {
                     if (p == null || !p.HasWeapon() || p.GetHero() == null) continue;
-                    if (p == current) s_sheathed.Add(p.GetHero().GetEntityId()); else s_unsheathed.Add(p.GetHero().GetEntityId());
+                    if ((p == current) != alreadyAdvanced) s_sheathed.Add(p.GetHero().GetEntityId());
+                    else s_unsheathed.Add(p.GetHero().GetEntityId());
                 }
             }
             catch { }
@@ -711,6 +721,17 @@ namespace HSAEnhanced
                         if (after.TryGetValue(full.HeroId[i], out h)) parts.Add(A(i == 0 ? "GAMEPLAY_DIFF_MOVEMENT_PLAYER_HERO_CHANGED" : "GAMEPLAY_DIFF_MOVEMENT_OPPONENT_HERO_CHANGED", h.Name));
                     }
 
+            // what came into play in this batch, and by which blocks (recorded before Describe
+            // so arrival keywords on a card entering play in this batch are not announced as gained)
+            foreach (var a in full.Order)
+            {
+                if (a.Zone != TAG_ZONE.PLAY || !(a.Minion || a.Location)) continue;
+                S b;
+                if (before.TryGetValue(a.Id, out b) && b.Zone == TAG_ZONE.PLAY) continue;
+                s_arrivedBy[a.Id] = new HashSet<int>(s_batchOrigins);
+            }
+            if (s_arrivedBy.Count > 300) s_arrivedBy.Clear();
+
             // the per-entity facts
             var died = new List<S>();
             var transformed = new List<KeyValuePair<S, S>>();
@@ -734,15 +755,6 @@ namespace HSAEnhanced
                 }
             }
 
-            // what came into play in this batch, and by which blocks
-            foreach (var a in full.Order)
-            {
-                if (a.Zone != TAG_ZONE.PLAY || !(a.Minion || a.Location)) continue;
-                S b;
-                if (before.TryGetValue(a.Id, out b) && b.Zone == TAG_ZONE.PLAY) continue;
-                s_arrivedBy[a.Id] = new HashSet<int>(s_batchOrigins);
-            }
-            if (s_arrivedBy.Count > 300) s_arrivedBy.Clear();
             parts.Add(NewEntities(before, full));
             parts.Add(Movements(moved, sourceId, full, before));
             // transforms (not in the deck: Dredge reveals are not transforms)
@@ -1001,10 +1013,9 @@ namespace HSAEnhanced
                 var name = a.Known ? a.Name : Speech.S(K.GLOBAL_CARD);
                 if (a.HeroPower && a.Zone == TAG_ZONE.PLAY) { now.Add(A(a.Friendly ? "GAMEPLAY_DIFF_MOVEMENT_PLAYER_HERO_POWER_CHANGED" : "GAMEPLAY_DIFF_MOVEMENT_OPPONENT_HERO_POWER_CHANGED", name)); continue; }
                 if (a.Hero) continue;
-                // A spell can briefly appear in PLAY while its effect resolves. Only a
-                // minion entering PLAY is a summon; reporting every card type here made
-                // spells sound as if they had been summoned onto the battlefield.
-                if (a.Zone == TAG_ZONE.PLAY && !a.Minion && !a.Weapon) continue;
+                // A spell can briefly appear in PLAY while its effect resolves. Only minions,
+                // weapons and locations entering PLAY belong on the battlefield.
+                if (a.Zone == TAG_ZONE.PLAY && !a.Minion && !a.Weapon && !a.Location) continue;
                 switch (a.Zone)
                 {
                     case TAG_ZONE.HAND: hand[side].Add(name); break;
@@ -1075,8 +1086,10 @@ namespace HSAEnhanced
                         int side = b.Friendly ? 0 : 1;
                         if (full.HeroPowerId[side] != 0 && full.HeroPowerId[side] != b.Id)
                         {
+                            S prevHp;
+                            bool alreadyNew = !before.TryGetValue(full.HeroPowerId[side], out prevHp) || prevHp.Zone == TAG_ZONE.SETASIDE;
                             S hp;
-                            if (full.All.TryGetValue(full.HeroPowerId[side], out hp)) now.Add(A(b.Friendly ? "GAMEPLAY_DIFF_MOVEMENT_PLAYER_HERO_POWER_CHANGED" : "GAMEPLAY_DIFF_MOVEMENT_OPPONENT_HERO_POWER_CHANGED", hp.Name));
+                            if (!alreadyNew && full.All.TryGetValue(full.HeroPowerId[side], out hp)) now.Add(A(b.Friendly ? "GAMEPLAY_DIFF_MOVEMENT_PLAYER_HERO_POWER_CHANGED" : "GAMEPLAY_DIFF_MOVEMENT_OPPONENT_HERO_POWER_CHANGED", hp.Name));
                         }
                         continue;
                     }

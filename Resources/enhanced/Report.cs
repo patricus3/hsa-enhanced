@@ -46,7 +46,8 @@ namespace HSAEnhanced
             // what is known only on the game's thread
             string name = "", version = "", game = "", system = "";
             try { var me = BnetPresenceMgr.Get() == null ? null : BnetPresenceMgr.Get().GetMyPlayer(); var tag = me == null ? null : me.GetBattleTag(); if (tag != null) name = tag.GetString(); } catch { }
-            try { version = File.ReadAllText(Path.Combine(DataDir(), "release-version.txt")).Trim(); } catch { }
+            var dataDir = DataDir();
+            try { version = File.ReadAllText(Path.Combine(dataDir, "release-version.txt")).Trim(); } catch { }
             try { game = Application.version; system = SystemInfo.operatingSystem; } catch { }
             var dataPath = Application.dataPath;
             Log.Info("report: collecting");
@@ -66,7 +67,7 @@ namespace HSAEnhanced
             {
                 try
                 {
-                    var packed = Pack(header.ToString(), dataPath);
+                    var packed = Pack(header.ToString(), dataPath, dataDir);
                     if (packed.Length > MaxZip) { why = "logs too large"; return; }
                     Log.Info("report: sending " + packed.Length + " bytes");
                     ok = Upload(packed, name, noteHead, version, out why);
@@ -89,9 +90,16 @@ namespace HSAEnhanced
             why = null;
             using (var tcp = new System.Net.Sockets.TcpClient())
             {
-                tcp.Connect(Host, Port);
-                using (var tls = new System.Net.Security.SslStream(tcp.GetStream(), false, (sender, cert, chain, errors) => Matches(cert)))
+                var ar = tcp.BeginConnect(Host, Port, null, null);
+                if (!ar.AsyncWaitHandle.WaitOne(15000)) { why = "connection timed out"; return false; }
+                tcp.EndConnect(ar);
+                var net = tcp.GetStream();
+                net.ReadTimeout = 30000;
+                net.WriteTimeout = 30000;
+                using (var tls = new System.Net.Security.SslStream(net, false, (sender, cert, chain, errors) => Matches(cert)))
                 {
+                    tls.ReadTimeout = 30000;
+                    tls.WriteTimeout = 30000;
                     tls.AuthenticateAsClient(Host, null, System.Security.Authentication.SslProtocols.Tls12, false);
                     var head = new StringBuilder();
                     head.Append("POST /report HTTP/1.1\r\n");
@@ -164,7 +172,7 @@ namespace HSAEnhanced
             return null;
         }
 
-        static byte[] Pack(string header, string dataPath)
+        static byte[] Pack(string header, string dataPath, string data)
         {
             var files = new List<KeyValuePair<string, byte[]>>();
             files.Add(new KeyValuePair<string, byte[]>("report.txt", Encoding.UTF8.GetBytes(header)));
@@ -177,8 +185,7 @@ namespace HSAEnhanced
                     foreach (var f in Directory.GetFiles(sessions[i].FullName))
                         Add(files, "game/" + sessions[i].Name + "/" + Path.GetFileName(f), f);
             }
-            var data = DataDir();
-            if (Directory.Exists(data))
+            if (!string.IsNullOrEmpty(data) && Directory.Exists(data))
             {
                 foreach (var f in Directory.GetFiles(data, "*.txt")) Add(files, "mod/" + Path.GetFileName(f), f);
                 var modLogs = Path.Combine(data, "logs");

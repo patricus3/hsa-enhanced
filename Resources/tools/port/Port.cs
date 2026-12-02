@@ -728,38 +728,46 @@ class Port
             depth[k + 1] = depth[k] - pop + push;
         }
         bool any = false;
-        for (int h = 0; h < wi.Count; h++)
+        mm.Body.SimplifyMacros();
+        try
         {
-            if (!(wi[h].Operand is MemberReference r && WDefs(r).Any(InH))) continue;
-            int st = h; while (st > 0 && depth[st] != 0) st--;
-            int en = h; while (en < wi.Count && depth[en + 1] != 0) en++;
-            if (st == 0 || en >= wi.Count) { log.WriteLine($"  merge: no stack-neutral block in {wm.FullName}"); return false; }
-            var block = wi.Skip(st).Take(en - st + 1).ToList();
-            if (block.Any(x => x.OpCode.FlowControl is FlowControl.Branch or FlowControl.Cond_Branch or FlowControl.Return or FlowControl.Throw)
-                || wi.Any(x => x.Operand is Instruction t && block.Contains(t)))
-            { log.WriteLine($"  merge: block has control flow in {wm.FullName}"); return false; }
-            var anchorKey = Key(wi[st - 1]);
-            var anchors = mi.Where(x => Key(x) == anchorKey).ToList();
-            if (anchors.Count != 1) { log.WriteLine($"  merge: anchor '{anchorKey}' found {anchors.Count}x in M {wm.FullName}"); return false; }
-            var il = mm.Body.GetILProcessor();
-            var after = anchors[0];
-            foreach (var x in block)
+            for (int h = 0; h < wi.Count; h++)
             {
-                var n = Instruction.Create(OpCodes.Nop); n.OpCode = x.OpCode;
-                n.Operand = x.Operand switch
+                if (!(wi[h].Operand is MemberReference r && WDefs(r).Any(InH))) continue;
+                int st = h; while (st > 0 && depth[st] != 0) st--;
+                int en = h; while (en < wi.Count && depth[en + 1] != 0) en++;
+                if (st == 0 || en >= wi.Count) { log.WriteLine($"  merge: no stack-neutral block in {wm.FullName}"); return false; }
+                var block = wi.Skip(st).Take(en - st + 1).ToList();
+                if (block.Any(x => x.OpCode.FlowControl is FlowControl.Branch or FlowControl.Cond_Branch or FlowControl.Return or FlowControl.Throw)
+                    || wi.Any(x => x.Operand is Instruction t && block.Contains(t)))
+                { log.WriteLine($"  merge: block has control flow in {wm.FullName}"); return false; }
+                var anchorKey = Key(wi[st - 1]);
+                var anchors = mi.Where(x => Key(x) == anchorKey).ToList();
+                if (anchors.Count != 1) { log.WriteLine($"  merge: anchor '{anchorKey}' found {anchors.Count}x in M {wm.FullName}"); return false; }
+                var il = mm.Body.GetILProcessor();
+                var after = anchors[0];
+                foreach (var x in block)
                 {
-                    TypeReference tr => T(tr), FieldReference fr => F(fr), MethodReference mr => Me(mr),
-                    ParameterDefinition p => p.Index < 0 ? mm.Body.ThisParameter : mm.Parameters[p.Index],
-                    VariableDefinition => throw new InvalidOperationException("locals in merge block"),
-                    _ => x.Operand
-                };
-                il.InsertAfter(after, n); after = n;
+                    var n = Instruction.Create(OpCodes.Nop); n.OpCode = x.OpCode;
+                    n.Operand = x.Operand switch
+                    {
+                        TypeReference tr => T(tr), FieldReference fr => F(fr), MethodReference mr => Me(mr),
+                        ParameterDefinition p => p.Index < 0 ? mm.Body.ThisParameter : mm.Parameters[p.Index],
+                        VariableDefinition => throw new InvalidOperationException("locals in merge block"),
+                        _ => x.Operand
+                    };
+                    il.InsertAfter(after, n); after = n;
+                }
+                log.WriteLine($"  merge: inserted {block.Count} HSA instructions into Mac {wm.FullName} after {anchorKey}");
+                any = true;
+                h = en;
             }
-            log.WriteLine($"  merge: inserted {block.Count} HSA instructions into Mac {wm.FullName} after {anchorKey}");
-            any = true;
-            h = en;
+            return any;
         }
-        return any;
+        finally
+        {
+            mm.Body.OptimizeMacros();
+        }
     }
 
     void FillSigAttrs(MethodDefinition m, MethodDefinition nm)
@@ -807,6 +815,8 @@ class Port
                 FilterStart = h.FilterStart == null ? null : map[h.FilterStart],
                 CatchType = h.CatchType == null ? null : T(h.CatchType)
             });
+        b.SimplifyMacros();
+        b.OptimizeMacros();
     }
 
     public HashSet<string> PulledGetterNames(string type) =>

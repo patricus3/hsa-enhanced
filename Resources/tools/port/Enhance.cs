@@ -540,6 +540,7 @@ static class Enhance
         var E = ModuleDefinition.ReadModule(enhancedPath, new ReaderParameters { AssemblyResolver = res });
         var hooks = E.GetType("HSAEnhanced.Hooks") ?? throw new Exception("HSAEnhanced.Hooks not found");
         int done = 0;
+        bool hookedKeys = false;
         foreach (var s in sites)
         {
             var type = M.GetType(s.Type);
@@ -569,11 +570,12 @@ static class Enhance
             }
             target.Body.OptimizeMacros();
             Console.WriteLine($"hooked {target.FullName} -> {s.HookName}");
+            if (s.HookName == "StandaloneKeys") hookedKeys = true;
             done++;
         }
-        Save(M, outPath);
         Console.WriteLine($"hooks: {done} of {sites.Length} installed");
-        if (withoutHsa && done == 0) { Console.WriteLine("HOOK ERROR: the game's keyboard hook is missing"); return false; }
+        if (withoutHsa && !hookedKeys) { Console.WriteLine("HOOK ERROR: the game's keyboard hook is missing"); return false; }
+        Save(M, outPath);
         return true;
     }
 }

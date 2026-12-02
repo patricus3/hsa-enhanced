@@ -150,6 +150,16 @@ namespace HSAEnhanced
 
         AccessiblePets(object from) { m_from = from; }
 
+        internal override bool Alive
+        {
+            get
+            {
+                bool ok = Collection.Display() != null;
+                if (!ok && s_open == this) s_open = null;
+                return ok;
+            }
+        }
+
         internal static void Open(object from)
         {
             if (s_open != null) Core.Focus.Pop(s_open);
@@ -175,16 +185,14 @@ namespace HSAEnhanced
         // the change reaches the server; the game's data says it a moment later: the menu is read again
         void RebuildSoon()
         {
-            var at = m_menu == null ? 0 : m_menu.Index;
-            Core.Jobs.Run(RebuildAfter(at));
+            Core.Jobs.Run(RebuildAfter(m_rebuild));
         }
 
-        IEnumerator RebuildAfter(int at)
+        IEnumerator RebuildAfter(Action expected)
         {
             yield return new WaitForSecondsRealtime(1f);
-            if (s_open != this || m_rebuild == null) yield break;
+            if (s_open != this || !Core.Focus.Has(this) || m_rebuild == null || !ReferenceEquals(m_rebuild, expected)) yield break;
             m_rebuild();
-            if (m_menu != null) m_menu.SetIndex(Math.Max(0, Math.Min(at, m_menu.GetNumItems() - 1)));
         }
 
         #region The pets

@@ -55,6 +55,7 @@ namespace HSAEnhanced
                 popup.SetActive(false);
                 popup = null;
             }
+            if (s_popup != null && !Focus.Has(s_popup)) s_popup = null;
             if (s_popup != null && (popup == null || s_popup.Root != popup)) { var old = s_popup; s_popup = null; Focus.Pop(old); }
             // a card that shows up after the popup (a reward scroll's card loads late): read as a
             // card, not as loose texts (its cost, name, text and stats each an item of their own)
@@ -99,13 +100,19 @@ namespace HSAEnhanced
             s_optionsRetryAt = Time.unscaledTime + delay;
         }
 
+        internal static void CancelOptionsOpen()
+        {
+            s_optionsRetryUntil = 0f;
+        }
+
         static void RetryOptionsOpen()
         {
             if (s_optionsRetryUntil <= 0f) return;
             if (Time.unscaledTime > s_optionsRetryUntil) { s_optionsRetryUntil = 0f; return; }
             if (Time.unscaledTime < s_optionsRetryAt) return;
-            var options = ShownOptionsMenu();
-            if (options != null) { s_optionsRetryUntil = 0f; return; }
+            if (ShownOptionsMenu() != null || ShownSoundOptionsMenu() != null) { s_optionsRetryUntil = 0f; return; }
+            foreach (var m in UnityEngine.Object.FindObjectsByType<ButtonListMenu>(FindObjectsSortMode.None))
+                if (m != null && m.IsShown()) { s_optionsRetryUntil = 0f; return; }
             var gameMenu = GameMenu.Get();
             if (gameMenu != null && gameMenu.GameMenuIsShown()) { s_optionsRetryUntil = 0f; return; }
             s_optionsRetryAt = Time.unscaledTime + 0.75f;
@@ -136,8 +143,10 @@ namespace HSAEnhanced
             // Journey is presented by JournalUI. Its native page hierarchy contains unrelated
             // tabs, card rewards and profile widgets that the generic popup reader would flatten.
             if (Journal.OwnsJourneyScene) return null;
-            // OptionsMenu is an overlay rather than a Dialogs popup. The Game Menu button list
-            // stays shown underneath it, so prefer the actual options overlay over that old menu.
+            // SoundOptionsMenu and OptionsMenu are overlays rather than Dialogs popups. The Game Menu
+            // button list stays shown underneath them, so prefer the active overlay over that old menu.
+            var soundOptions = ShownSoundOptionsMenu();
+            if (soundOptions != null) return soundOptions.gameObject;
             var options = ShownOptionsMenu();
             if (options != null) return options.gameObject;
             // the game's button-list menus: the Escape menu and those it opens
@@ -176,6 +185,15 @@ namespace HSAEnhanced
             if (options != null && options.gameObject.activeInHierarchy) return options;
             foreach (var candidate in UnityEngine.Object.FindObjectsByType<OptionsMenu>(FindObjectsSortMode.None))
                 if (candidate != null && candidate.gameObject.activeInHierarchy) return candidate;
+            return null;
+        }
+
+        internal static SoundOptionsMenu ShownSoundOptionsMenu()
+        {
+            var sound = SoundOptionsMenu.Get();
+            if (sound != null && sound.gameObject.activeInHierarchy && sound.IsShown()) return sound;
+            foreach (var candidate in UnityEngine.Object.FindObjectsByType<SoundOptionsMenu>(FindObjectsSortMode.None))
+                if (candidate != null && candidate.gameObject.activeInHierarchy && candidate.IsShown()) return candidate;
             return null;
         }
 
@@ -335,7 +353,7 @@ namespace HSAEnhanced
             return false;
         }
 
-        internal override string Help() { return Str.Join(Speech.S(K.MENU_HORIZONTAL_HELP_WITH_BACK_BUTTON), Speech.S(K.GAMEPLAY_READ_CARDS_HELP)); }
+        internal override string Help() { return Str.Join(Speech.S(K.MENU_HORIZONTAL_HELP_WITH_BACK_BUTTON, Keys.Enter.Name, Keys.Back.Name), Speech.S(K.GAMEPLAY_READ_CARDS_HELP)); }
     }
 
     class PanelUI : PopupBase
@@ -517,8 +535,11 @@ namespace HSAEnhanced
                     if (m_popup && gameMenu != null && Root != null && Root.transform.IsChildOf(gameMenu.transform)
                         && button.Label == Str.Game("GLOBAL_OPTIONS")) Generic.RequestOptionsOpen();
                     var options = Generic.ShownOptionsMenu();
-                    if (m_popup && options != null && Root == options.gameObject
-                        && (button.Target is CheckBox || button.Target == options)) Generic.RequestOptionsOpen(0.75f);
+                    if (m_popup && options != null && Root == options.gameObject)
+                    {
+                        if (button.Target is CheckBox) Generic.RequestOptionsOpen(0.75f);
+                        else if (button.Target != options && !(button.Target is DropdownControl)) Generic.CancelOptionsOpen();
+                    }
                     var dropdown = button.Target as DropdownControl;
                     if (dropdown != null)
                     {
@@ -543,7 +564,11 @@ namespace HSAEnhanced
         // the game's own way back (Escape), else a Back / Cancel / Close button
         void Back()
         {
-            if (m_popup) { TryClose(); return; }
+            if (m_popup)
+            {
+                if (!TryClose()) try { Navigation.GoBack(); } catch (Exception e) { Log.Error(e); }
+                return;
+            }
             foreach (var b in Items())
                 if (Labels.IsBack(b.Label)) { Log.Info("back: " + b.Label); b.Click(); return; }
             try { Navigation.GoBack(); } catch (Exception e) { Log.Error(e); }
@@ -602,6 +627,29 @@ namespace HSAEnhanced
                 var widget = dialog.GetComponent<Hearthstone.UI.Widget>();
                 if (widget != null) { Log.Info("popup: dismissed " + dialog.GetType().Name); widget.TriggerEvent("CODE_DISMISS"); }
                 if (dialog.IsShown()) { Log.Info("popup: hidden " + dialog.GetType().Name); dialog.Hide(); }
+                return true;
+            }
+            var soundOptions = Root.GetComponentInParent<SoundOptionsMenu>() ?? Root.GetComponentInChildren<SoundOptionsMenu>();
+            if (soundOptions != null && soundOptions.IsShown())
+            {
+                Generic.CancelOptionsOpen();
+                Log.Info("popup: hidden SoundOptionsMenu");
+                soundOptions.Hide();
+                return true;
+            }
+            var options = Root.GetComponentInParent<OptionsMenu>() ?? Root.GetComponentInChildren<OptionsMenu>();
+            if (options != null && options.IsShown())
+            {
+                Generic.CancelOptionsOpen();
+                Log.Info("popup: hidden OptionsMenu");
+                options.Hide(true);
+                return true;
+            }
+            var buttonList = Root.GetComponentInParent<ButtonListMenu>() ?? Root.GetComponentInChildren<ButtonListMenu>();
+            if (buttonList != null && buttonList.IsShown())
+            {
+                Log.Info("popup: hidden " + buttonList.GetType().Name);
+                buttonList.Hide();
                 return true;
             }
             if (Root.GetComponent<PopupRoot>() != null)

@@ -75,7 +75,7 @@ function Invoke-Logged([string]$log, [scriptblock]$command) {
     return $LASTEXITCODE
 }
 function Port { & dotnet $PortDll @args; if ($LASTEXITCODE -ne 0) { throw "port $($args[0]) failed" } }
-function Unresolved { param([string[]]$a) $o = & dotnet $PortDll check @a; $o | Out-File -Encoding utf8 (Join-Path $Work 'check.log'); [int](($o | Select-Object -Last 1) -split ' ')[1] }
+function Unresolved { param([string[]]$a, [string]$log = 'check.log') $o = & dotnet $PortDll check @a; $o | Out-File -Encoding utf8 (Join-Path $Work $log); [int](($o | Select-Object -Last 1) -split ' ')[1] }
 
 # --- the mod: our code, hooked into the game's own Assembly-CSharp ----------------------------
 Log 'Building the mod'
@@ -93,10 +93,10 @@ if ($code -ne 0) { throw "the mod could not be built, see $Work\enhanced-build.l
 $Enh = Join-Path $E 'bin\HSAEnhanced.dll'
 Port hook $Out $Enh $Out $Managed --without-hsa
 Copy-Item $Out, $Enh (Join-Path $E 'check') -Force
-$enow = Unresolved @((Join-Path $E 'check\Assembly-CSharp.dll'), (Join-Path $E 'check'), $Managed, (Split-Path $Speech))
-$eadd = Unresolved @((Join-Path $E 'check\HSAEnhanced.dll'), (Join-Path $E 'check'), $Managed)
+$enow = Unresolved @((Join-Path $E 'check\Assembly-CSharp.dll'), (Join-Path $E 'check'), $Managed, (Split-Path $Speech)) 'check-hooked.log'
+$eadd = Unresolved @((Join-Path $E 'check\HSAEnhanced.dll'), (Join-Path $E 'check'), $Managed) 'check-mod.log'
 Log "unresolved: game $base, hooked $enow, mod $eadd"
-if ($enow -gt $base -or $eadd -ne 0) { throw "the build has unresolved references, see $Work\check.log" }
+if ($enow -gt $base -or $eadd -ne 0) { throw "the build has unresolved references, see $Work\check-hooked.log and $Work\check-mod.log" }
 
 # --- install ------------------------------------------------------------------------------
 # the task: a game started right after an update (Battle.net does) gets the mod the moment it closes

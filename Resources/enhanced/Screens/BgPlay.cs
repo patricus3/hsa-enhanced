@@ -96,9 +96,10 @@ namespace HSAEnhanced
                 Tutorial(ui);
                 if (gs.IsMulliganPhase()) { HeroChoice(ui); return; }
                 if (s_heroes.Count > 0) { s_heroes.Clear(); s_confirming = false; }
+                if (s_ask == Ask.Reroll) s_ask = Ask.None;
                 Phases(ui);
                 if (s_moving != null && (s_moving.GetZone() != TAG_ZONE.PLAY || !Recruit)) s_moving = null;
-                if (s_ask != Ask.None && !Recruit && s_ask != Ask.Reroll) s_ask = Ask.None;
+                if (s_ask != Ask.None && !Recruit) s_ask = Ask.None;
             }
             catch (Exception e) { Log.Error(e); }
         }
@@ -460,6 +461,13 @@ namespace HSAEnhanced
             {
                 if (s_confirming)
                 {
+                    var button = Ref.Get(Mulligan, "mulliganButton") as NormalButton;
+                    if (button != null && !button.IsEnabled())
+                    {
+                        s_confirming = false;
+                        SayHero(ui);
+                        return true;
+                    }
                     Log.Info("battlegrounds: hero confirmed");
                     s_confirming = false; s_chosen = true;
                     Ref.Call(Mulligan, "OnMulliganButtonReleased", new object[] { null });
@@ -471,7 +479,16 @@ namespace HSAEnhanced
                 ui.Say(Speech.S(K.TUTORIAL_HOGGER_2_5, Keys.Enter.Name, Keys.Back.Name));
                 return true;
             }
-            if (Keys.Back.Pressed) { if (s_confirming) { s_confirming = false; SayHero(ui); } return true; }
+            if (Keys.Back.Pressed)
+            {
+                if (s_confirming)
+                {
+                    Mulligan.ToggleHoldState(card);
+                    s_confirming = false;
+                    SayHero(ui);
+                }
+                return true;
+            }
             if (s_confirming) return false;
             if (Bind.REFRESH_TAVERN.Pressed) { AskReroll(ui, card); return true; }
             if (Bind.FORCE_REFRESH_TAVERN.Pressed) { Reroll(ui, card); return true; }
@@ -556,7 +573,7 @@ namespace HSAEnhanced
                 if (Bind.READ_CUR_LINE.Pressed || Bind.READ_NEXT_LINE.Pressed || Bind.READ_PREV_LINE.Pressed) { SayDialog(ui, dialog); return true; }
             }
             if (gs.IsMulliganPhase()) return HeroKeys(ui);
-            if (s_board) return BoardKeys(ui);
+            if (s_board && BoardKeys(ui)) return true;
             if (s_moving != null) return MoveKeys(ui);
 
             // a question asked: the key again or Enter does it; Backspace cancels; any other key
@@ -1007,6 +1024,7 @@ namespace HSAEnhanced
                 if (Bind.READ_CUR_LINE.Pressed) { ui.Say(lines[s_tileLine]); return true; }
                 if (Bind.READ_NEXT_LINE.Pressed) { if (s_tileLine + 1 < lines.Count) ui.Say(lines[++s_tileLine]); return true; }
                 if (Bind.READ_PREV_LINE.Pressed) { if (s_tileLine > 0) ui.Say(lines[--s_tileLine]); return true; }
+                if (ShiftOnly()) return true;
                 // another key: the leaderboard is left and the key does what it does
                 s_board = false;
                 return false;

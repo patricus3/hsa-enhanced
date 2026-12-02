@@ -13,7 +13,8 @@ say() { echo; echo "$*"; }
 fail() { rm -f "$H/update-installing"; echo; echo "ERROR: $*"; echo "Installation aborted. Press Enter to close."; read -r _; exit 1; }
 
 say "Hearthstone Access Enhanced for Mac - installation"
-trap 'rm -f "$H/update-installing"' EXIT
+tmp_dotnet=""
+trap 'rm -f "$H/update-installing" "$tmp_dotnet"' EXIT
 # what older versions kept for Hearthstone Access (the mode and menu choices)
 mkdir -p "$H"; rm -f "$H/menus" "$H/mode"
 [ -d /Applications/Hearthstone/Hearthstone.app ] || fail "Hearthstone not found in /Applications/Hearthstone. Install it with Battle.net first."
@@ -26,8 +27,10 @@ command -v python3 >/dev/null || fail "python3 is missing (it comes with the Com
 export PATH="$HOME/.dotnet:$PATH" DOTNET_ROOT="$HOME/.dotnet" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 if ! dotnet --list-sdks 2>/dev/null | grep -q '^8\.'; then
     say "Installing the .NET 8 SDK from Microsoft into ~/.dotnet (about 200 MB, this takes a while)"
-    curl -sSL -o /tmp/dotnet-install.sh https://dot.net/v1/dotnet-install.sh || fail "Could not download the .NET installer."
-    bash /tmp/dotnet-install.sh --channel 8.0 --install-dir "$HOME/.dotnet" >/dev/null || fail ".NET installation failed."
+    tmp_dotnet=$(mktemp) || fail "Could not create a temporary file for the .NET installer."
+    curl -fsSL -o "$tmp_dotnet" https://dot.net/v1/dotnet-install.sh || fail "Could not download the .NET installer."
+    bash "$tmp_dotnet" --channel 8.0 --install-dir "$HOME/.dotnet" >/dev/null || fail ".NET installation failed."
+    rm -f "$tmp_dotnet"; tmp_dotnet=""
 fi
 
 say "Copying mod files"

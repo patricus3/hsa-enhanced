@@ -616,9 +616,9 @@ namespace HSAEnhanced
             {
                 if (ut == null || !ut.isActiveAndEnabled) continue;
                 if (!includeButtonText && (ut.GetComponentInParent<PegUIElement>() != null || ut.GetComponentInParent<Clickable>() != null)) continue;
-                var s = ShownText(ut.Text);
+                var s = Currency(ut, ShownText(ut.Text));
                 if (!HasWords(s) || !seen.Add(s)) continue;
-                found.Add(new KeyValuePair<Component, string>(ut, Currency(ut, s)));
+                found.Add(new KeyValuePair<Component, string>(ut, s));
             }
             var keyed = new List<KeyValuePair<float, int>>();
             for (int i = 0; i < found.Count; i++) keyed.Add(new KeyValuePair<float, int>(ScreenOrder(found[i].Key), i));

@@ -344,7 +344,11 @@ namespace HSAEnhanced
             Combat.WhenReady(this, ability, () =>
             {
                 Log.Info("mercenaries: " + m_merc.GetName() + " uses " + ability.GetName());
-                InputManager.Get().DoNetworkResponse(ability);
+                if (!InputManager.Get().DoNetworkResponse(ability))
+                {
+                    Say(Str.Join(Str.Clean(ability.GetName()), Str.Unavailable));
+                    return;
+                }
                 // a target to choose: the target menu takes over (next frame)
                 if (gs.IsInTargetMode() || gs.IsInSubOptionMode()) return;
                 Say(Str.Join(Str.Clean(ability.GetName()), Core.Speech.S(Core.K.OPTIONS_MENU_CHECKBOX_CHECKED)));

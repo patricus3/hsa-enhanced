@@ -503,7 +503,7 @@ namespace HSAEnhanced
         {
             var features = NetCache.Get().GetNetObject<NetCache.NetCacheFeatures>();
             string key;
-            if (features != null && !features.Games.BattlegroundsFriendlyChallenge) key = "GLOBAL_FRIENDLIST_CHALLENGE_BUTTON_MODE_UNAVAILABLE";
+            if (features != null && !features.Games.MercenariesFriendly) key = "GLOBAL_FRIENDLIST_CHALLENGE_BUTTON_MODE_UNAVAILABLE";
             else if (!GameUtils.IsMercenariesVillageTutorialComplete()) key = "GLOBAL_FRIENDLIST_CHALLENGE_BUTTON_MERCS_LOCKED";
             else if (p.GetHearthstoneGameAccount() != null && !p.GetHearthstoneGameAccount().GetMercenariesTutorialComplete()) key = "GLOBAL_FRIENDLIST_CHALLENGE_CHALLENGEE_NO_MERCS_TUTORIAL_COMPLETE";
             else key = Availability(p);

@@ -39,12 +39,13 @@ check_release_update() {
     [[ "$last_check" =~ ^[0-9]+$ ]] || last_check=0
     [ $((now - last_check)) -ge 86400 ] || return 1
 
-    echo "$now" > "$H/release-check-epoch"
     json=$(curl -fsSL --max-time 15 -H 'User-Agent: HearthstoneAccessEnhanced-Updater' \
         https://api.github.com/repos/patricus3/hsa-enhanced/releases/latest) || { log "release check failed: GitHub API request failed"; return 1; }
+    echo "$now" > "$H/release-check-epoch"
     latest_tag=$(printf '%s' "$json" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("tag_name", ""))') || { log "release check failed: invalid release metadata"; return 1; }
     [[ "$latest_tag" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] || { log "release check failed: unexpected release tag $latest_tag"; return 1; }
-    current=$(cat "$H/release-version.txt" 2>/dev/null || echo 0.0.0)
+    current=$(tr -d '\r\n"' < "$H/release-version.txt" 2>/dev/null || echo 0.0.0)
+    [[ "$current" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] || current=0.0.0
     newer=$(python3 - "$latest_tag" "$current" <<'PY'
 import re, sys
 def version(text):
@@ -83,12 +84,13 @@ PY
     chmod +x "$installer"
     echo "$latest_tag" > "$offered"
     touch "$H/update-installing"
-    open "$installer" || { rm -f "$H/update-installing"; log "release update failed: could not open the installer"; return 1; }
+    open "$installer" || { rm -f "$H/update-installing"; rm -rf "$tmp"; log "release update failed: could not open the installer"; return 1; }
     log "started the installer for release $latest_tag"
     return 0
 }
 
 log "watcher started"
+[ -f "$H/update-installing" ] || rm -rf "$H"/update.* 2>/dev/null
 while true; do
     sleep 2
     [ -f "$LOADER" ] || continue
@@ -98,9 +100,12 @@ while true; do
     # rebuild after a game patch (only while the game is closed; check once a minute)
     if [ -z "$game" ] && [ $((now - last_hash_check)) -ge 60 ] && [ -x "$REBUILD" ]; then
         last_hash_check=$now
-        if [ -f "$BUILT_FOR" ] && [ "$(shasum -a 256 "$GAME_ASM" 2>/dev/null | cut -d' ' -f1)" != "$(cat "$BUILT_FOR")" ]; then
-            log "game Assembly-CSharp changed -> rebuilding the mod"
-            if "$REBUILD" >> "$LOG" 2>&1; then log "rebuild ok"; else log "rebuild FAILED"; fi
+        if [ -f "$BUILT_FOR" ] && [ -f "$GAME_ASM" ]; then
+            asm_mtime=$(stat -f %m "$GAME_ASM" 2>/dev/null || echo 0)
+            if [ $((now - asm_mtime)) -ge 15 ] && [ "$(shasum -a 256 "$GAME_ASM" 2>/dev/null | cut -d' ' -f1)" != "$(cat "$BUILT_FOR")" ]; then
+                log "game Assembly-CSharp changed -> rebuilding the mod"
+                if "$REBUILD" >> "$LOG" 2>&1; then log "rebuild ok"; else log "rebuild FAILED"; fi
+            fi
         fi
     fi
     [ -n "$game" ] && continue                       # never disturb a running game

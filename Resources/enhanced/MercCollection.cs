@@ -196,19 +196,21 @@ namespace HSAEnhanced
                                    canUpgrade ? null : Str.Word("GLUE_LETTUCE_ABILITY_UPGRADE_NOT_ENOUGH_COINS_HEADER"));
             var label = Str.Join(equipment ? Str.Word("GLUE_LETTUCE_EQUIPMENT_TITLE") : null, name, state, slotted ? Mercenaries.Checked : null, upgrade, Text(a));
             var anchor = CollectionDeckTray.Get();
-            Mercenaries.Item(items, anchor, label, () =>
+            bool canEquip = equipment && !locked && !slotted && merc.CanSlotEquipment(a.ID);
+            Action doUpgrade = () =>
             {
                 if (s_pending.Exists(p => p.Merc == merc.ID && p.Ability == a)) return;     // one on its way already
-                if (canUpgrade)
-                {
-                    Log.Info("mercenaries: upgrade " + name + " of " + merc.m_mercName + " to tier " + (a.m_tier + 1));
-                    s_pending.Add(new Pending { Merc = merc.ID, Ability = a, FromTier = a.m_tier, Coins = merc.m_currencyAmount, Cost = a.GetNextUpgradeCost(), Until = Time.unscaledTime + 30f });
-                    if (equipment) Network.Get().UpgradeMercenaryEquipment(merc.ID, a.ID, (uint)(a.m_tier + 1));
-                    else Network.Get().UpgradeMercenaryAbility(merc.ID, a.ID, (uint)(a.m_tier + 1));
-                    Say(Str.Join(Str.Word("GLUE_LETTUCE_ABILITY_UPGRADE_TITLE"), name));
-                    return;
-                }
-                if (equipment && !locked && !slotted && merc.CanSlotEquipment(a.ID))
+                int next = a.GetNextTier();
+                if (next <= a.m_tier) next = a.m_tier + 1;
+                Log.Info("mercenaries: upgrade " + name + " of " + merc.m_mercName + " to tier " + next);
+                s_pending.Add(new Pending { Merc = merc.ID, Ability = a, FromTier = a.m_tier, Coins = merc.m_currencyAmount, Cost = a.GetNextUpgradeCost(), Until = Time.unscaledTime + 30f });
+                if (equipment) Network.Get().UpgradeMercenaryEquipment(merc.ID, a.ID, (uint)next);
+                else Network.Get().UpgradeMercenaryAbility(merc.ID, a.ID, (uint)next);
+                Say(Str.Join(Str.Word("GLUE_LETTUCE_ABILITY_UPGRADE_TITLE"), name));
+            };
+            Mercenaries.Item(items, anchor, label, () =>
+            {
+                if (canEquip)
                 {
                     Log.Info("mercenaries: equip " + name + " on " + merc.m_mercName);
                     merc.SlotEquipment(a.ID);
@@ -216,8 +218,11 @@ namespace HSAEnhanced
                     Say(Str.Join(name, Mercenaries.Checked));
                     return;
                 }
+                if (canUpgrade) { doUpgrade(); return; }
                 Say(label);
             });
+            if (canEquip && canUpgrade)
+                Mercenaries.Item(items, anchor, Str.Join(Str.Word("GLUE_LETTUCE_ABILITY_UPGRADE_TITLE"), name, upgrade), doUpgrade);
         }
 
         // ---- a party ------------------------------------------------------------------------

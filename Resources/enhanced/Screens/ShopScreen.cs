@@ -372,11 +372,19 @@ namespace HSAEnhanced
 
         void Back()
         {
+            var auth = UnityEngine.Object.FindObjectOfType<StorePurchaseAuth>();
+            if (auth != null && auth.gameObject.activeInHierarchy && auth.IsShown())
+            {
+                var ok = auth.m_okButton;
+                if (ok != null && ok.gameObject.activeInHierarchy && ok.IsEnabled()) Core.Click.Peg(ok);
+                return;
+            }
             if (Page() != null) { Log.Info("shop: close the page"); Navigation.GoBack(); return; }
             var data = Data();
             if (m_tab >= 0)
             {
-                bool hasSubs = data != null && m_tab < data.Pages.Count && data.Pages[m_tab].ShopSubPages != null && data.Pages[m_tab].ShopSubPages.Count > 1;
+                bool hasSubs = data != null && data.Pages != null && m_tab < data.Pages.Count && data.Pages[m_tab] != null
+                    && data.Pages[m_tab].ShopSubPages != null && data.Pages[m_tab].ShopSubPages.Count > 1;
                 if (m_sub >= 0 && hasSubs) m_sub = -1; else { m_tab = -1; m_sub = -1; }
                 m_next = 0;
                 return;

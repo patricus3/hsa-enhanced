@@ -7,4 +7,4 @@ Set shell = CreateObject("WScript.Shell")
 data = shell.ExpandEnvironmentStrings("%HSA_DATA_DIR%")
 If data = "%HSA_DATA_DIR%" Or data = "" Then data = shell.ExpandEnvironmentStrings("%ProgramData%") & "\HearthstoneAccess"
 here = fso.GetParentFolderName(WScript.ScriptFullName)
-shell.Run "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & here & "\prompt.ps1""", 0, False
+shell.Run "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & here & "\prompt.ps1""", 0, True

@@ -25,8 +25,11 @@ $IDYES = 6
 $IDNO = 7
 
 function Log-Update([string]$text) {
-    New-Item -ItemType Directory -Force (Join-Path $Data 'logs') | Out-Null
-    Add-Content -Path (Join-Path $Data 'logs\rebuild.log') -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] $text"
+    try {
+        $dir = Join-Path $env:LOCALAPPDATA 'HearthstoneAccess'
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        Add-Content -Path (Join-Path $dir 'update.log') -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] $text"
+    } catch { }
 }
 
 # A release check runs once a day, and also each time Hearthstone is started (a game process this
@@ -107,24 +110,34 @@ Check-ReleaseUpdate
 
 function GameAssembly {
     $p = Get-Process Hearthstone -ErrorAction SilentlyContinue | Select-Object -First 1
-    $dir = if ($p -and $p.Path) { Split-Path $p.Path } else { $null }
-    if (-not $dir) {
-        foreach ($c in (Join-Path ${env:ProgramFiles(x86)} 'Hearthstone'), (Join-Path $env:ProgramFiles 'Hearthstone')) { if (Test-Path $c) { $dir = $c; break } }
+    $candidates = @()
+    if ($p -and $p.Path) { $candidates += (Split-Path $p.Path) }
+    if ($env:HSA_GAME_DIR) { $candidates += $env:HSA_GAME_DIR }
+    foreach ($key in 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Hearthstone',
+                     'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Hearthstone') {
+        $loc = (Get-ItemProperty $key -ErrorAction SilentlyContinue).InstallLocation
+        if ($loc) { $candidates += $loc }
     }
-    if (-not $dir) { return $null }
-    return Join-Path $dir 'Hearthstone_Data\Managed\Assembly-CSharp.dll'
+    $candidates += (Join-Path ${env:ProgramFiles(x86)} 'Hearthstone'), (Join-Path $env:ProgramFiles 'Hearthstone')
+    foreach ($c in $candidates) {
+        if (-not $c) { continue }
+        $asm = Join-Path $c 'Hearthstone_Data\Managed\Assembly-CSharp.dll'
+        if (Test-Path $asm) { return $asm }
+    }
+    return $null
 }
 
 # the mod is in the game again (the rebuild task installed it)
-function ModInPlace {
-    $asm = GameAssembly
+function ModInPlace([string]$asm) {
+    if (-not $asm) { $asm = GameAssembly }
     if (-not $asm -or -not (Test-Path $asm) -or -not (Test-Path $installedHash)) { return $false }
     return (Get-FileHash -Algorithm SHA256 $asm).Hash.ToLowerInvariant() -eq (Get-Content $installedHash -Raw).Trim()
 }
 
 if (-not (Test-Path $waiting)) { exit 0 }
 if (-not (Get-Process Hearthstone -ErrorAction SilentlyContinue)) { exit 0 }
-if (ModInPlace) { exit 0 }                                  # a leftover marker: nothing to do
+$targetAsm = GameAssembly
+if (ModInPlace $targetAsm) { exit 0 }                       # a leftover marker: nothing to do
 
 # asked about this update before and the answer was no
 $id = (Get-Content $waiting -Raw).Trim()
@@ -148,8 +161,8 @@ Get-Process Hearthstone -ErrorAction SilentlyContinue | Stop-Process -Force -Err
 
 # the rebuild task installs it within seconds of the game closing (once its build is done)
 $until = (Get-Date).AddMinutes(5)
-while (-not (ModInPlace) -and (Get-Date) -lt $until) { Start-Sleep -Seconds 2 }
-if (-not (ModInPlace)) {
+while (-not (ModInPlace $targetAsm) -and (Get-Date) -lt $until) { Start-Sleep -Seconds 2 }
+if (-not (ModInPlace $targetAsm)) {
     [void](Ask "Hearthstone is closed, but Hearthstone Access is not back in yet. It will be put back within a few minutes; the log is in $Data\logs." $MB_OK $MB_ICONWARNING)
     exit 0
 }

@@ -88,7 +88,7 @@ namespace HSAEnhanced
         Menu m_menu;
         string m_key, m_signature;
         float m_next;
-        bool m_opening;
+        float m_openingUntil;
 
         internal override bool Alive { get { return RewardChest.Shown; } }
 
@@ -145,8 +145,9 @@ namespace HSAEnhanced
             var c = chest;
             items.Add(new GameButton { Target = chest.m_rewardChest, Way = true, Label = Str.Word("GLUE_LOADINGSCREEN_OPEN_APP_STORE"), Click = () =>
             {
-                if (m_opening) return;
-                m_opening = true;
+                if (Time.unscaledTime < m_openingUntil) return;
+                if (c.m_rewardChest == null || !c.m_rewardChest.IsEnabled()) { Say(Str.Unavailable); return; }
+                m_openingUntil = Time.unscaledTime + 1.5f;
                 Log.Info("rewards: open the chest");
                 Core.Click.Peg(c.m_rewardChest);
             } });
@@ -155,11 +156,14 @@ namespace HSAEnhanced
 
         bool BoxItems(RewardBoxesDisplay boxes, ref string key, ref string title, List<GameButton> items)
         {
-            m_opening = false;
-            var rewards = Ref.Get<List<RewardData>>(boxes, "m_rewards") ?? new List<RewardData>();
+            m_openingUntil = 0f;
+            var rewards = (Ref.Invoke(boxes, "get_CurrentPageRewards") as List<RewardData>)
+                ?? Ref.Get<List<RewardData>>(boxes, "m_rewards")
+                ?? new List<RewardData>();
             var packages = RewardChest.Packages(boxes);
             int page = Ref.Get<int>(boxes, "m_currentPageNum");
-            key = "boxes:" + page;
+            bool bonus = Ref.Get<bool>(boxes, "m_showingBonusRewards");
+            key = "boxes:" + page + ":" + bonus;
             title = A("UI_REWARD_TYPE_REWARD_PACKAGE");
             // a reward is opened once the game shows its reward object
             var shownObjects = Ref.Get<GameObject[]>(boxes, "m_RewardObjects");

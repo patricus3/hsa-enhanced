@@ -79,7 +79,8 @@ namespace HSAEnhanced
             return Active > 0 && (s_pickShown || IsPickPopup(go)
                                   || go.GetComponentInChildren<LettuceVillageZonePortal>(true) != null || go.GetComponentInParent<LettuceVillageZonePortal>() != null
                                   || go.GetComponentInChildren<LettuceVillageWorkshop>(true) != null || go.GetComponentInParent<LettuceVillageWorkshop>() != null
-                                  || go.GetComponentInChildren<LettuceVillageTaskBoard>(true) != null || go.GetComponentInParent<LettuceVillageTaskBoard>() != null);
+                                  || go.GetComponentInChildren<LettuceVillageTaskBoard>(true) != null || go.GetComponentInParent<LettuceVillageTaskBoard>() != null
+                                  || go.GetComponentInChildren<LettuceVillageTaskCollection>(true) != null || go.GetComponentInParent<LettuceVillageTaskCollection>() != null);
         }
 
         static bool s_pickShown;    // the map's menu is a treasure or visitor pick

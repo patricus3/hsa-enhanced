@@ -110,6 +110,7 @@ namespace HSAEnhanced
 
             if (view == "list")
             {
+                m_firstHighlights = true;
                 if (m_items.Count == 0) { if (newKey) { m_key = key; Log.Info("packs: none left"); Navigation.GoBack(); } return true; }
                 if (newKey)
                 {
@@ -457,14 +458,14 @@ namespace HSAEnhanced
                 case "highlights":
                     if (Keys.Enter.Pressed)
                     {
-                        if (director.IsMassPackOpeningHighlightsContinueButtonShowing()) { Log.Info("packs: next page"); director.MassPackOpeningContinuePressed(); }
+                        if (director != null && director.IsMassPackOpeningHighlightsContinueButtonShowing()) { Log.Info("packs: next page"); director.MassPackOpeningContinuePressed(); }
                         else if (item != null) Turn(item.Card);
                         return true;
                     }
-                    if (Keys.Space.Pressed) { if (director.IsMassPackOpeningHighlightsRevealButtonShowing()) director.MassPackOpeningRevealAllPressed(); return true; }
+                    if (Keys.Space.Pressed) { if (director != null && director.IsMassPackOpeningHighlightsRevealButtonShowing()) director.MassPackOpeningRevealAllPressed(); return true; }
                     return Keys.Back.Pressed;
                 case "summary":
-                    if (Keys.Enter.Pressed) { Log.Info("packs: done (several)"); director.MassPackOpeningDonePressed(); return true; }
+                    if (Keys.Enter.Pressed) { if (director != null) { Log.Info("packs: done (several)"); director.MassPackOpeningDonePressed(); } return true; }
                     return Keys.Back.Pressed;
             }
             return false;

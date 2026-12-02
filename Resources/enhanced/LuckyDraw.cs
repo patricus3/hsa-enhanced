@@ -101,10 +101,14 @@ namespace HSAEnhanced
             if (product != null && product.Prices != null)
                 foreach (var price in product.Prices)
                 {
-                    if (price == null) continue;
-                    var s = "";
-                    if (!string.IsNullOrEmpty(s)) return s;
-                    if (!string.IsNullOrEmpty(price.DisplayText)) return Str.Clean(price.DisplayText) + " " + price.Currency;
+                    if (price == null || string.IsNullOrEmpty(price.DisplayText)) continue;
+                    switch (price.Currency)
+                    {
+                        case CurrencyType.GOLD: return Str.Words(Str.Clean(price.DisplayText), Str.Word("GLUE_SHOP_GOLD"));
+                        case CurrencyType.ROW_RUNESTONES:
+                        case CurrencyType.CN_RUNESTONES: return Str.Words(Str.Clean(price.DisplayText), Str.Word("GLUE_SHOP_RUNESTONES"));
+                        default: return Str.Clean(price.DisplayText);
+                    }
                 }
             return dm.DrawPrice.ToString();
         }

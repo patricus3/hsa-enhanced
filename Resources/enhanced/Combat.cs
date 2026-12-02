@@ -402,20 +402,59 @@ namespace HSAEnhanced
         static void Anomalies(object gameplay)
         {
             var said = false;
+            var seen = new HashSet<string>();
             try
             {
+                var gs = GameState.Get();
                 // (HSA's addition to MulliganManager: the anomalies' entity ids)
                 var get = typeof(MulliganManager).GetMethod("GetAnomalies", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
                 var ids = get == null ? null : get.Invoke(null, null) as System.Collections.IEnumerable;
-                if (ids != null)
+                if (ids != null && gs != null)
                     foreach (var id in ids)
                     {
                         if (!(id is int)) continue;
-                        var e = GameState.Get().GetEntity((int)id);
+                        var e = gs.GetEntity((int)id);
                         if (e == null) continue;
-                        Say(gameplay, Speech.S(K.BATTLEGROUNDS_GAMEPLAY_READ_ANOMALY, Str.Clean(e.GetName()), Str.Clean(e.GetCardTextInHand())));
+                        var name = Str.Clean(e.GetName());
+                        if (!seen.Add(name)) continue;
+                        Say(gameplay, Speech.S(K.BATTLEGROUNDS_GAMEPLAY_READ_ANOMALY, name, Str.Clean(e.GetCardTextInHand())));
                         said = true;
                     }
+                // Vanilla fallback (standalone without HSA): neutral anomaly zone + GameEntity ANOMALY1/ANOMALY2 tags
+                if (!said && ZoneMgr.Get() != null)
+                {
+                    var zone = ZoneMgr.Get().FindZoneOfType<ZoneBattlegroundAnomaly>(Player.Side.NEUTRAL);
+                    if (zone != null)
+                        foreach (var c in zone.GetCards())
+                        {
+                            var e = c == null ? null : c.GetEntity();
+                            if (e == null) continue;
+                            var name = Str.Clean(e.GetName());
+                            if (!seen.Add(name)) continue;
+                            Say(gameplay, Speech.S(K.BATTLEGROUNDS_GAMEPLAY_READ_ANOMALY, name, Str.Clean(e.GetCardTextInHand())));
+                            said = true;
+                        }
+                }
+                if (gs != null && gs.GetGameEntity() != null)
+                {
+                    var ge = gs.GetGameEntity();
+                    foreach (var tag in new[] { GAME_TAG.ANOMALY1, GAME_TAG.ANOMALY2 })
+                    {
+                        int val = ge.GetTag(tag);
+                        if (val <= 0) continue;
+                        var e = gs.GetEntity(val);
+                        string name = null, text = null;
+                        if (e != null) { name = Str.Clean(e.GetName()); text = Str.Clean(e.GetCardTextInHand()); }
+                        else
+                        {
+                            var def = DefLoader.Get().GetEntityDef(val);
+                            if (def != null) { name = Str.Clean(def.GetName()); text = Str.Clean(def.GetCardTextInHand()); }
+                        }
+                        if (string.IsNullOrEmpty(name) || !seen.Add(name)) continue;
+                        Say(gameplay, Speech.S(K.BATTLEGROUNDS_GAMEPLAY_READ_ANOMALY, name, text ?? ""));
+                        said = true;
+                    }
+                }
             }
             catch (Exception ex) { Log.Error(ex); }
             if (!said) Say(gameplay, Speech.S(K.GAMEPLAY_NO_ANOMELIES));

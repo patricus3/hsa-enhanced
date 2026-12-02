@@ -63,6 +63,8 @@ namespace HSAEnhanced.Core
             screen = (drawer != null ? drawer : cam) != null ? (drawer != null ? drawer : cam).WorldToScreenPoint(at) : Vector3.zero;
             screen.z = 0;
             s_mouse.m_position = screen;
+            s_mouse.m_down = false;
+            s_mouse.m_wasDown = false;
             s_mouse.m_step = 1;
             s_mouse.m_frame = Time.frameCount;
             Log.Info("virtual mouse: click " + go.name + " at " + screen);

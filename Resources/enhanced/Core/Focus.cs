@@ -122,15 +122,25 @@ namespace HSAEnhanced.Core
         // every frame: closed when their game screen is gone; read again when focus comes back
         internal static void Tick()
         {
+            bool removedAny = false;
             for (int i = s_stack.Count - 1; i >= 0; i--)
             {
                 if (i >= s_stack.Count) continue;
                 bool alive;
                 try { alive = s_stack[i].Screen.Alive; } catch { alive = false; }
-                if (!alive) Pop(s_stack[i].Screen);
+                if (!alive)
+                {
+                    var dead = s_stack[i].Screen;
+                    if (Remove(dead))
+                    {
+                        removedAny = true;
+                        Log.Info("focus: " + dead.GetType().Name + " closed");
+                    }
+                }
             }
             var top = Top;
             if (top != null && top != s_lastFocused) Read(top);
+            else if (removedAny && s_stack.Count == 0) RefocusHsa();
             s_lastFocused = top;
         }
 

@@ -21,7 +21,7 @@ namespace HSAEnhanced
                 if (Focus.Typing) return false;
                 // the game acts on Escape when it is let go: the press was ours, so is the release
                 if (s_escapeOurs && UnityEngine.Input.GetKeyUp(UnityEngine.KeyCode.Escape)) { s_escapeOurs = false; return true; }
-                if (Focus.HandleKeys()) return true;
+                if (Focus.HandleKeys()) { if (Keys.Escape.Pressed) s_escapeOurs = true; return true; }
                 if (Keys.Escape.Pressed && Escape()) { s_escapeOurs = true; return true; }
                 if (Core.Key.Of(UnityEngine.KeyCode.F4).Pressed && !(Focus.Top is PanelUI && Dialogs.Shown != null))
                 {

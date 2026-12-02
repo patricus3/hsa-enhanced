@@ -76,7 +76,7 @@ namespace HSAEnhanced
 
         internal static void Open()
         {
-            if (s_open != null) { s_open.Read(); return; }
+            if (s_open != null && Focus.Has(s_open)) { s_open.Read(); return; }
             s_open = new HistoryLogUI();
             Focus.Push(s_open);
             s_open.Read();
@@ -102,7 +102,7 @@ namespace HSAEnhanced
 
         string Entry()
         {
-            return Speech.S(K.GAMEPLAY_HISTORY_LOG_ENTRY_FORMAT, HistoryLog.At(m_at), m_at + 1, HistoryLog.Count);
+            return Speech.S(K.GAMEPLAY_HISTORY_LOG_ENTRY_FORMAT, m_at + 1, HistoryLog.Count, HistoryLog.At(m_at));
         }
 
         internal override void Read()
@@ -116,6 +116,7 @@ namespace HSAEnhanced
             if (!UnityEngine.Input.anyKeyDown) return false;
             if (Keys.Back.Pressed) { HistoryLog.Close(this); return true; }
             if (HistoryLog.Count == 0) return true;
+            m_at = Math.Max(0, Math.Min(m_at, HistoryLog.Count - 1));
             if (Keys.Up.Pressed) { if (m_at > 0) { m_at--; Say(Entry(), true); } return true; }
             if (Keys.Down.Pressed) { if (m_at + 1 < HistoryLog.Count) { m_at++; Say(Entry(), true); } return true; }
             if (Keys.ShiftUp.Pressed) { Say(Entry(), true); return true; }
@@ -127,6 +128,6 @@ namespace HSAEnhanced
             return true;
         }
 
-        internal override string Help() { return Speech.S(K.GAMEPLAY_READ_HISTORY_HELP); }
+        internal override string Help() { return Speech.S(K.GAMEPLAY_READ_HISTORY_HELP, Keys.Back.Name); }
     }
 }

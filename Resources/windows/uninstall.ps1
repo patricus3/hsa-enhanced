@@ -8,28 +8,34 @@ try {
     Write-Host '== Hearthstone Access for Windows - uninstall'
     if (Get-Process Hearthstone -ErrorAction SilentlyContinue) { throw 'Hearthstone is running. Quit the game and run this again.' }
 
-    Unregister-ScheduledTask -TaskName 'Hearthstone Access rebuild' -Confirm:$false -ErrorAction SilentlyContinue
-    Unregister-ScheduledTask -TaskName 'Hearthstone Access prompt' -Confirm:$false -ErrorAction SilentlyContinue
+    foreach ($t in 'Hearthstone Access rebuild', 'Hearthstone Access prompt') {
+        $existing = Get-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue
+        if ($existing) { Stop-ScheduledTask -InputObject $existing -ErrorAction SilentlyContinue }
+        Unregister-ScheduledTask -TaskName $t -Confirm:$false -ErrorAction SilentlyContinue
+    }
     Write-Host 'Rebuild and prompt tasks removed.'
 
-    $Game = Find-Game
-    $Managed = Join-Path $Game 'Hearthstone_Data\Managed'
-    $GameAsm = Join-Path $Managed 'Assembly-CSharp.dll'
-    $installed = Join-Path $Data 'installed.sha256'
-    $vanilla = Join-Path $Data 'vanilla\Assembly-CSharp.dll'
-    $current = (Get-FileHash -Algorithm SHA256 $GameAsm).Hash.ToLowerInvariant()
-    if ((Test-Path $installed) -and $current -eq (Get-Content $installed -Raw).Trim()) {
-        if (Test-Path $vanilla) { Copy-Item $vanilla $GameAsm -Force; Write-Host "The game's own Assembly-CSharp.dll is back." }
-        else { Write-Host 'The original Assembly-CSharp.dll backup is missing: repair the game in Battle.net (Options > Scan and Repair).' }
-    }
+    $Game = $null
+    try { $Game = Find-Game } catch { Write-Host 'Hearthstone folder not found; skipping game file cleanup.' }
+    if ($Game) {
+        $Managed = Join-Path $Game 'Hearthstone_Data\Managed'
+        $GameAsm = Join-Path $Managed 'Assembly-CSharp.dll'
+        $installed = Join-Path $Data 'installed.sha256'
+        $vanilla = Join-Path $Data 'vanilla\Assembly-CSharp.dll'
+        $current = (Get-FileHash -Algorithm SHA256 $GameAsm).Hash.ToLowerInvariant()
+        if ((Test-Path $installed) -and $current -eq (Get-Content $installed -Raw).Trim()) {
+            if (Test-Path $vanilla) { Copy-Item $vanilla $GameAsm -Force; Write-Host "The game's own Assembly-CSharp.dll is back." }
+            else { Write-Host 'The original Assembly-CSharp.dll backup is missing: repair the game in Battle.net (Options > Scan and Repair).' }
+        }
 
-    foreach ($f in 'HSAPrism.dll', 'HSACompat.dll', 'HSAEnhanced.dll') { Remove-Item (Join-Path $Managed $f) -Force -ErrorAction SilentlyContinue }
-    Remove-OldSpeech $Managed
-    Remove-Item (Join-Path $Managed 'Accessibility') -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-Item (Join-Path $Game 'Accessibility') -Recurse -Force -ErrorAction SilentlyContinue
-    Get-ChildItem (Join-Path $Game 'Strings') -Directory -ErrorAction SilentlyContinue |
-        ForEach-Object { Remove-Item (Join-Path $_.FullName 'ACCESSIBILITY.txt') -Force -ErrorAction SilentlyContinue }
-    Write-Host 'Mod files removed.'
+        foreach ($f in 'HSAPrism.dll', 'HSACompat.dll', 'HSAEnhanced.dll') { Remove-Item (Join-Path $Managed $f) -Force -ErrorAction SilentlyContinue }
+        Remove-OldSpeech $Managed
+        Remove-Item (Join-Path $Managed 'Accessibility') -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item (Join-Path $Game 'Accessibility') -Recurse -Force -ErrorAction SilentlyContinue
+        Get-ChildItem (Join-Path $Game 'Strings') -Directory -ErrorAction SilentlyContinue |
+            ForEach-Object { Remove-Item (Join-Path $_.FullName 'ACCESSIBILITY.txt') -Force -ErrorAction SilentlyContinue }
+        Write-Host 'Mod files removed.'
+    }
 
     # everything else goes; a .NET SDK the installer put there stays (it may serve other tools)
     Get-ChildItem $Data -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'dotnet' } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue

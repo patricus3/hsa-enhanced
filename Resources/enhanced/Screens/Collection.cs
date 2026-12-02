@@ -203,14 +203,14 @@ namespace HSAEnhanced
             if (crafting && !m_wasCrafting)
             {
                 m_wasCrafting = true;
-                if (m_view != "cardview" && m_view != "readcard") { m_cardFrom = m_list != null && (m_view == "book" || m_view == "seedeck") ? m_view : "book"; m_cardAt = m_at; }
+                if (m_view != "cardview" && m_view != "readcard" && m_view != "related") { m_cardFrom = m_list != null && (m_view == "book" || m_view == "seedeck") ? m_view : "book"; m_cardAt = m_at; }
                 m_ownedBefore = -1;
                 Go("cardview");
             }
             else if (!crafting && m_wasCrafting)
             {
                 m_wasCrafting = false;
-                if (m_view == "cardview" || m_view == "readcard")
+                if (m_view == "cardview" || m_view == "readcard" || m_view == "related")
                 {
                     // back where the card was, at its place
                     Go(m_cardFrom);
@@ -699,7 +699,17 @@ namespace HSAEnhanced
         void BookMove(int step)
         {
             var display = Collection.Display();
-            var filter = display == null ? null : Filter(display.m_pageManager as CollectionPageManager);
+            var pm = display == null ? null : display.m_pageManager as CollectionPageManager;
+            if (pm == null) return;
+            if (Sideboard() is ZilliaxSideboardDeck)
+            {
+                int zn = m_list == null ? 0 : m_list.Count;
+                if (step > 0 && m_at + 1 < zn) { m_at++; m_line = 0; Say(First(), true); return; }
+                if (step < 0 && m_at > 0) { m_at--; m_line = 0; Say(First(), true); return; }
+                TurnPage(step, step < 0);
+                return;
+            }
+            var filter = Filter(pm);
             if (filter == null) return;
             var tabs = Tabs(filter);
             if (tabs.Count == 0) return;
@@ -712,7 +722,19 @@ namespace HSAEnhanced
         void TurnPage(int step, bool toLast)
         {
             var display = Collection.Display();
-            var filter = display == null ? null : Filter(display.m_pageManager as CollectionPageManager);
+            var pm = display == null ? null : display.m_pageManager as CollectionPageManager;
+            if (pm == null) return;
+            if (Sideboard() is ZilliaxSideboardDeck)
+            {
+                var can = Ref.Invoke(pm, "CanUserTurnPages");
+                if ((can is bool && !(bool)can) || pm.ArePagesTurning()) return;
+                m_at = toLast ? 1 << 30 : 0; m_line = 0;
+                Ref.Call(pm, step > 0 ? "PageRight" : "PageLeft", null, null);
+                m_key = "book|";
+                m_next = Time.unscaledTime + 0.35f;
+                return;
+            }
+            var filter = Filter(pm);
             if (filter == null) return;
             var tabs = Tabs(filter);
             if (tabs.Count == 0) return;
@@ -747,14 +769,9 @@ namespace HSAEnhanced
         // the new page: its number and class, then its first (or last) card
         void ReadPage(bool toLast)
         {
-            m_key = null;
+            m_key = "book|";
             m_next = 0;
             Refresh(true);
-            if (toLast && m_list != null && m_list.Count > 0 && m_at != m_list.Count - 1)
-            {
-                m_at = m_list.Count - 1;
-                Say(First());
-            }
         }
 
         // the number keys: one mana cost, the same again turns it off
@@ -897,13 +914,13 @@ namespace HSAEnhanced
                     }));
             Add(items, display, Str.Word("GLUE_COLLECTION_DECK_COPY_TOOLTIP_HEADLINE"), () =>
             {
-                DeckRuleViolation why;
+                DeckRuleViolation why = null;
                 if (deck.GetTotalCardCount() > 0 && deck.CanCopyAsShareableDeck(out why))
                 {
                     ClipboardUtils.CopyToClipboard(deck.GetShareableDeck().Serialize());
                     Speech.Say(Str.Word("GLUE_COLLECTION_DECK_COPIED_TOAST"));
                 }
-                else Speech.Say(Str.Clean(CollectionDeck.GetUserFriendlyCopyErrorMessageFromDeckRuleViolation(null)));
+                else Speech.Say(Str.Clean(CollectionDeck.GetUserFriendlyCopyErrorMessageFromDeckRuleViolation(why)));
             });
             // Standard / Wild, as the deck's options menu switches it
             if (realCollection && CM.ShouldAccountSeeStandardWild() && (deck.FormatType == PegasusShared.FormatType.FT_STANDARD || deck.FormatType == PegasusShared.FormatType.FT_WILD))
@@ -934,9 +951,25 @@ namespace HSAEnhanced
             return true;
         }
 
+        static bool SideboardEmpty(SideboardDeck sb)
+        {
+            if (sb == null) return true;
+            var z = sb as ZilliaxSideboardDeck;
+            if (z != null && z.ZilliaxDataModel != null) return z.ZilliaxDataModel.FunctionalModuleCardCount == 0;
+            return sb.GetTotalCardCount() == 0;
+        }
+
         void OpenDeck(CollectionDeck deck)
         {
-            if (deck.GetTotalCardCount() == 0) { Speech.Say(A("SCREEN_COLLECTION_MANAGER_EDIT_DECK_MENU_SEE_DECK_OPTION_EMPTY_DECK")); return; }
+            var sb = Sideboard();
+            if (sb != null)
+            {
+                if (SideboardEmpty(sb)) { Speech.Say(A("SCREEN_COLLECTION_MANAGER_EDIT_DECK_MENU_SEE_DECK_OPTION_EMPTY_SIDEBOARD"), true); return; }
+                m_at = 0; m_line = 0;
+                Go("seedeck");
+                return;
+            }
+            if (deck == null || deck.GetTotalCardCount() == 0) { Speech.Say(A("SCREEN_COLLECTION_MANAGER_EDIT_DECK_MENU_SEE_DECK_OPTION_EMPTY_DECK")); return; }
             m_at = 0; m_line = 0;
             Go("seedeck");
         }
@@ -959,8 +992,8 @@ namespace HSAEnhanced
                 int byCost = a.GetEntityDef().GetCost().CompareTo(b.GetEntityDef().GetCost());
                 return byCost != 0 ? byCost : string.Compare(a.GetEntityDef().GetName(), b.GetEntityDef().GetName(), StringComparison.CurrentCultureIgnoreCase);
             });
-            if (slots.Count == 0) { Go("deckmenu"); return false; }
             if (side != null) slots.RemoveAll(s => s.GetEntityDef().HasTag(GAME_TAG.ZILLIAX_CUSTOMIZABLE_COSMETICMODULE));
+            if (slots.Count == 0) { Go("deckmenu"); return false; }
             foreach (var slot in slots)
             {
                 var def = slot.GetEntityDef();
@@ -1116,7 +1149,7 @@ namespace HSAEnhanced
             Add(items, display, A("SCREEN_COLLECTION_MANAGER_EDIT_DECK_MENU_SEE_SIDEBOARD_OPTION"), () =>
             {
                 var now = Sideboard();
-                if (now == null || now.GetTotalCardCount() == 0) { Speech.Say(A("SCREEN_COLLECTION_MANAGER_EDIT_DECK_MENU_SEE_DECK_OPTION_EMPTY_SIDEBOARD"), true); return; }
+                if (SideboardEmpty(now)) { Speech.Say(A("SCREEN_COLLECTION_MANAGER_EDIT_DECK_MENU_SEE_DECK_OPTION_EMPTY_SIDEBOARD"), true); return; }
                 m_at = 0; m_line = 0; Go("seedeck");
             });
             if (sb is ZilliaxSideboardDeck)

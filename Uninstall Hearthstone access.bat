@@ -4,7 +4,8 @@ setlocal
 net session >nul 2>&1
 if errorlevel 1 (
     echo Asking for administrator rights, the game is in Program Files...
-    powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
+    set "HSA_SELF=%~f0"
+    powershell -NoProfile -Command "Start-Process -FilePath $env:HSA_SELF -Verb RunAs"
     exit /b
 )
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Resources\windows\uninstall.ps1"

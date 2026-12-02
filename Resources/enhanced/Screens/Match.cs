@@ -70,7 +70,7 @@ namespace HSAEnhanced
         bool m_confirmEndTurn;
         GameState.ResponseMode? m_lastResponse;
         int m_targetChoice;
-        bool m_mulliganSeen, m_gameOverSaid, m_choicesShown;
+        bool m_mulliganSeen, m_gameOverSaid, m_choicesShown, m_rewindBrowsing;
         object m_choiceKey;
         AssembleUIManager m_assembleManager;
         AssembleChoiceParams[] m_assembleChoiceData;
@@ -119,7 +119,8 @@ namespace HSAEnhanced
             }
 
             // the mulligan
-            if (gs.IsMulliganPhase() && MulliganCards() != null && !ChoiceCardMgr.Get().IsFriendlyShown())
+            var ccm = ChoiceCardMgr.Get();
+            if (gs.IsMulliganPhase() && MulliganCards() != null && (ccm == null || !ccm.IsFriendlyShown()))
             {
                 if (!m_mulliganSeen && MulliganReady())
                 {
@@ -147,6 +148,7 @@ namespace HSAEnhanced
                 m_choicesShown = true;
                 m_choiceKey = cards[0];
                 m_mode = Mode.Choices;
+                m_rewindBrowsing = false;
                 m_list = new List<Card>(cards);
                 m_at = 0; m_line = 0;
                 Say(RewindUIManager.IsShowingRewindUI ? Speech.S("ACCESSIBILITY_GAMEPLAY_QUERY_REWIND") : gs.IsInSubOptionMode() ? Str.Word("GAMEPLAY_CHOOSE_ONE") : ChoiceTitle());
@@ -159,6 +161,7 @@ namespace HSAEnhanced
             {
                 m_choicesShown = false;
                 m_choiceKey = null;
+                m_rewindBrowsing = false;
                 if (m_mode == Mode.Choices) m_mode = Mode.Browse;
                 if (gs.IsInChoiceMode() && !gs.IsInSubOptionMode() && !Combat.ChoosingTarget(gs)) Say(Speech.S(K.GAMEPLAY_CHOICES_HIDDEN));
             }
@@ -208,9 +211,9 @@ namespace HSAEnhanced
             if (gs == null) return false;
             if (Bind.SEE_HISTORY.Pressed) { HistoryLog.Open(); return true; }
             // I: the keywords of the card looked at (a choice or mulligan card in those lists)
-            if (Bind.READ_TOOLTIP.Pressed && m_mode != Mode.Assemble)
+            if (Bind.READ_TOOLTIP.Pressed && m_mode != Mode.Assemble && !(BgPlay.Active && gs.IsMulliganPhase()))
             {
-                var looked = (m_mode == Mode.Choices || m_mode == Mode.Mulligan) && m_at >= 0 && m_at < m_list.Count ? m_list[m_at] : Combat.FocusedCard;
+                var looked = ((m_mode == Mode.Choices && !m_rewindBrowsing) || m_mode == Mode.Mulligan) && m_at >= 0 && m_at < m_list.Count ? m_list[m_at] : Combat.FocusedCard;
                 var e = looked == null ? null : looked.GetEntity();
                 if (e != null) CombatCards.SayKeywords(e);
                 return true;
@@ -240,10 +243,21 @@ namespace HSAEnhanced
             }
 
             bool choiceTarget = Combat.ChoosingTarget(gs);
-            bool target = gs.IsInTargetMode() || gs.GetResponseMode() == GameState.ResponseMode.OPTION_TARGET || choiceTarget;
+            if (m_mode == Mode.Browse && gs.IsInChoiceMode() && !gs.IsInSubOptionMode() && !choiceTarget && Keys.Tab.Pressed)
+            {
+                var mgr = ChoiceCardMgr.Get();
+                var toggle = mgr == null ? null : mgr.GetToggleButton();
+                if (toggle != null && toggle.gameObject.activeInHierarchy) { Core.Click.Peg(toggle); return true; }
+            }
+            bool target = gs.IsInTargetMode() || gs.GetResponseMode() == GameState.ResponseMode.OPTION_TARGET
+                || gs.GetResponseMode() == GameState.ResponseMode.OPTION_REVERSE_TARGET || choiceTarget;
             // the shared combat handlers were written as Hearthstone Access hooks ("true": skip HSA's
             // handler), so they claim every key: each gets only the keys it handles
-            if (ZoneKey() && Combat.ZoneKeys(this, target && !gs.CanTargetCardsInHand())) return true;
+            if (ZoneKey())
+            {
+                if (m_mode == Mode.Choices && RewindUIManager.IsShowingRewindUI) m_rewindBrowsing = true;
+                if (Combat.ZoneKeys(this, target && !gs.CanTargetCardsInHand())) return true;
+            }
             if (MoveKey() && Combat.ZoneMove(this)) return true;
             if ((Bind.READ_NEXT_VALID_ITEM.Pressed || Bind.READ_PREV_VALID_ITEM.Pressed) && Combat.ValidItems(this)) return true;
             if (LineKey() && Combat.CardLines(this)) return true;
@@ -308,9 +322,13 @@ namespace HSAEnhanced
                     Bind.ASSEMBLE_VIEW_TARGET.Name, Keys.Enter.Name);
             }
             if (m_mode == Mode.Choices && RewindUIManager.IsShowingRewindUI) return Speech.S("ACCESSIBILITY_GAMEPLAY_REWIND_MODE_HELP", Bind.REWIND.Name, Bind.REWIND_KEEP.Name);
+            if (m_mode == Mode.Browse && gs.IsInChoiceMode() && !gs.IsInSubOptionMode() && !Combat.ChoosingTarget(gs))
+                return Speech.S(K.GAMEPLAY_HIDDEN_CHOICE_HELP, Keys.Tab.Name);
             if (m_mode == Mode.Mulligan) return Speech.S(K.GAMEPLAY_MULLIGAN_HELP, Keys.Space.Name, Keys.Enter.Name);
             if (m_confirmEndTurn) return Speech.S(K.GAMEPLAY_CONFIRM_END_TURN_HELP, Keys.Enter.Name, Bind.END_TURN.Name);
-            if (gs.IsInTargetMode() || Combat.ChoosingTarget(gs)) return Speech.S(K.GAMEPLAY_CHOOSE_TARGET_HELP, Keys.Tab.Name, Keys.Enter.Name, Keys.Back.Name);
+            if (gs.IsInTargetMode() || gs.GetResponseMode() == GameState.ResponseMode.OPTION_TARGET
+                || gs.GetResponseMode() == GameState.ResponseMode.OPTION_REVERSE_TARGET || Combat.ChoosingTarget(gs))
+                return Speech.S(K.GAMEPLAY_CHOOSE_TARGET_HELP, Keys.Tab.Name, Keys.Enter.Name, Keys.Back.Name);
             if (gs.IsGameOver()) return Speech.S(K.PRESS_KEY_TO_CONTINUE, Keys.Enter.Name);
             return "";
         }
@@ -606,7 +624,7 @@ namespace HSAEnhanced
             else if (Bind.SWITCH_TO_FRIENDLY_SUMMONING_SIDE.Pressed && m_opposingSide) { m_opposingSide = false; m_slot = Zone(false).GetCards().Count + 1; SayPlace(); return true; }
             else if (Keys.Enter.Pressed) { Place(); return true; }
             else if (Keys.Back.Pressed) { m_mode = Mode.Browse; Say(Str.Clean(m_placing.GetName())); return true; }
-            else if (Combat.CardLines(this) || Combat.StatusKeys(this)) return true;
+            else if ((LineKey() && Combat.CardLines(this)) || Combat.StatusKeys(this)) return true;
             else return true;
             if (m_slot != was) SayPlace();
             return true;
@@ -665,13 +683,21 @@ namespace HSAEnhanced
         {
             if (m_list.Count == 0) return false;
             // Rewind: U rewinds, J keeps (the zone keys still look at the board)
-            if (RewindUIManager.IsShowingRewindUI && (Bind.REWIND.Pressed || Bind.REWIND_KEEP.Pressed))
+            if (RewindUIManager.IsShowingRewindUI)
             {
-                var hud = RewindUIManager.Get();
-                var button = hud == null ? null : Ref.Get<UIBButton>(hud, Bind.REWIND.Pressed ? "m_rewindButton" : "m_keepButton");
-                Log.Info("match: " + (Bind.REWIND.Pressed ? "rewind" : "keep"));
-                if (button != null && button.gameObject.activeInHierarchy) Core.Click.Peg(button);
-                return true;
+                if (Bind.REWIND.Pressed || Bind.REWIND_KEEP.Pressed)
+                {
+                    var hud = RewindUIManager.Get();
+                    var button = hud == null ? null : Ref.Get<UIBButton>(hud, Bind.REWIND.Pressed ? "m_rewindButton" : "m_keepButton");
+                    Log.Info("match: " + (Bind.REWIND.Pressed ? "rewind" : "keep"));
+                    if (button != null && button.gameObject.activeInHierarchy) Core.Click.Peg(button);
+                    return true;
+                }
+                if (m_rewindBrowsing)
+                {
+                    if (Keys.Tab.Pressed) { m_rewindBrowsing = false; ReadListItem(); return true; }
+                    return false;
+                }
             }
             if (ListKeys(Keys.Tab.Pressed && GS.IsInSubOptionMode())) return true;
             if (Keys.Enter.Pressed)
@@ -950,9 +976,25 @@ namespace HSAEnhanced
         static EmoteUI s_open;
         Core.Menu m_menu;
 
-        internal static bool IsOpen { get { return s_open != null; } }
+        internal static bool IsOpen
+        {
+            get
+            {
+                if (s_open != null && (!Core.Focus.Has(s_open) || !s_open.Alive)) s_open = null;
+                return s_open != null;
+            }
+        }
 
-        internal override bool Alive { get { var h = EmoteHandler.Get(); return h != null && h.AreEmotesActive(); } }
+        internal override bool Alive
+        {
+            get
+            {
+                var h = EmoteHandler.Get();
+                bool alive = h != null && h.AreEmotesActive();
+                if (!alive && s_open == this) s_open = null;
+                return alive;
+            }
+        }
 
         internal static void Open()
         {
