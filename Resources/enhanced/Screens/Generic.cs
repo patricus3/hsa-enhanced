@@ -100,9 +100,6 @@ namespace HSAEnhanced
 
         static GameObject TopPopup()
         {
-            // Journey is presented by JournalUI. Its native page hierarchy contains unrelated
-            // tabs, card rewards and profile widgets that the generic popup reader would flatten.
-            if (Journal.OwnsJourneyScene) return null;
             // The game exposes its emote tray as a popup too. EmoteUI owns keyboard focus while
             // that tray is open; letting the generic popup reader claim it sends arrows back to
             // the match screen (where the focused hero gets read again).
@@ -110,6 +107,9 @@ namespace HSAEnhanced
             TraceOptionsState();
             var dialog = Dialogs.Shown;
             if (dialog != null && !Claimed(dialog.gameObject)) return dialog.gameObject;
+            // Journey is presented by JournalUI. Its native page hierarchy contains unrelated
+            // tabs, card rewards and profile widgets that the generic popup reader would flatten.
+            if (Journal.OwnsJourneyScene) return null;
             // OptionsMenu is an overlay rather than a Dialogs popup. The Game Menu button list
             // stays shown underneath it, so prefer the actual options overlay over that old menu.
             var options = ShownOptionsMenu();
