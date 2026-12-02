@@ -21,6 +21,8 @@ $InstalledHash = Join-Path $Data 'installed.sha256'
 
 function Hash($p) { (Get-FileHash -Algorithm SHA256 $p).Hash.ToLowerInvariant() }
 function Read-Text($p) { if (Test-Path $p) { (Get-Content $p -Raw).Trim() } else { '' } }
+# Built and hook-checked against this game assembly.
+$VerifiedGameAssemblyHashes = @('65e8b8e52c0cf9a62da3c9e649dfd470dbb3b1d64ba9f2fe772245b7e9b60b88')
 
 # --- which Assembly-CSharp is the game's own? ---------------------------------------------
 $current = Hash $GameAsm
@@ -32,7 +34,9 @@ if ($current -eq (Read-Text $InstalledHash)) {
     # Battle.net may still be writing the game's files: wait for them to settle (the next run)
     if ($Auto -and (Get-Item $GameAsm).LastWriteTime -gt (Get-Date).AddSeconds(-15)) { exit 0 }
     if (Test-HsaAssembly $GameAsm) { throw "The game has the official Hearthstone Access (or another mod) installed. Repair the game in Battle.net (Options > Scan and Repair) and run the installer again." }
-    Log "game Assembly-CSharp.dll is new ($current), building the mod for it"
+    if ($current -notin $VerifiedGameAssemblyHashes) {
+        Log "game Assembly-CSharp.dll is new ($current), building the mod for it"
+    }
     New-Item -ItemType Directory -Force $Backup | Out-Null
     Copy-Item $GameAsm (Join-Path $Backup 'Assembly-CSharp.dll') -Force
     $vanilla = Join-Path $Backup 'Assembly-CSharp.dll'
