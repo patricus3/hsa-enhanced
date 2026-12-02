@@ -1308,7 +1308,8 @@ namespace HSAEnhanced
         bool ReadCard(ref string key, ref string title, ref List<Entry> list)
         {
             TAG_PREMIUM premium;
-            var def = CraftDef(out premium);
+            int variantId;
+            var def = CraftDef(out premium, out variantId);
             if (def == null) { m_view = "cardview"; return false; }
             int owned = 0;
             try { owned = CraftingManager.Get().GetNumOwnedIncludePending(def.GetCardId(), premium, variantId); } catch { }
