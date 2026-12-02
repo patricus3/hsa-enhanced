@@ -543,6 +543,86 @@ namespace HSAEnhanced
             Show(menu, at, () => ShowJourney(Index));
         }
 
+        internal static string StoryPreview()
+        {
+            var spj = SPJWidget.Get();
+            var bookData = spj == null ? null : spj.GetSpjBookDataModel();
+            if (bookData == null)
+            {
+                if (SpjManager.Get() == null)
+                {
+                    Log.Once("journal: story preview unavailable (SPJ manager not ready)");
+                    return null;
+                }
+                bookData = SpjUtils.CreateSpjBookDataModel();
+            }
+            if (bookData == null || bookData.Stories == null || bookData.Stories.Count == 0)
+            {
+                Log.Once("journal: story preview unavailable (no book data)");
+                return null;
+            }
+
+            int storyId = spj == null || spj.MetaDataModel == null ? 0 : spj.MetaDataModel.SelectedStory;
+            if (storyId <= 0 && bookData.ActiveStoryId > 0) storyId = bookData.ActiveStoryId;
+            if (storyId <= 0) storyId = bookData.DefaultStoryId;
+            SpjStoryDataModel story = null;
+            foreach (var candidate in bookData.Stories)
+                if (candidate != null && candidate.ID == storyId) { story = candidate; break; }
+            if (story == null && bookData.Stories.Count == 1) story = bookData.Stories[0];
+            if (story == null || story.ID <= 0 || story.Pages == null || story.Pages.Count == 0)
+            {
+                Log.Once("journal: story preview unavailable (story data missing)");
+                return null;
+            }
+
+            int left, right;
+            var liveBook = spj == null ? null : spj.QuestBook;
+            var liveData = liveBook == null ? null : liveBook.BookDataModel;
+            if (liveBook != null && liveBook.ActiveStoryDataModel != null &&
+                liveBook.ActiveStoryDataModel.ID == story.ID && liveData != null &&
+                liveData.LeftPageIndex >= 0 && liveData.RightPageIndex >= 0)
+            {
+                left = liveData.LeftPageIndex;
+                right = liveData.RightPageIndex;
+            }
+            else
+                SpjUtils.GetPageIndices(story.Pages.Count - 1, out left, out right);
+
+            var lines = new List<string>();
+            AddJourneyText(lines, story.Name);
+            AddStoryPreviewPage(lines, story, left);
+            if (right != left) AddStoryPreviewPage(lines, story, right);
+            if (lines.Count <= 1)
+            {
+                Log.Once("journal: story preview unavailable (opening pages contain no readable text)");
+                return null;
+            }
+            Log.Once("journal: story preview ready (story=" + story.ID + ", pages=" + (left + 1) + "/" + (right + 1) + ")");
+            return Str.Join(lines.ToArray());
+        }
+
+        static void AddStoryPreviewPage(List<string> lines, SpjStoryDataModel story, int index)
+        {
+            if (index < 0 || story.Pages == null || index >= story.Pages.Count) return;
+            var page = story.Pages[index];
+            if (page == null) return;
+            int countBefore = lines.Count;
+            if (page.TextElements != null)
+                foreach (var element in page.TextElements)
+                    if (element != null) AddJourneyText(lines, element.Text);
+            if (page.StoryBlocks != null)
+                foreach (var block in page.StoryBlocks)
+                    if (block != null) AddJourneyText(lines, block.Text);
+            if (page.PageType == SpjPageType.MISSION)
+            {
+                var manager = SpjManager.Get();
+                var state = manager == null ? null : manager.GetStoryProgressState(story.ID);
+                var mission = state == null ? null : SpjUtils.CreateMissionDataModelFromState(state);
+                if (mission != null) AddJourneyMissionDetails(lines, mission);
+            }
+            if (lines.Count > countBefore) lines.Insert(countBefore, "Page " + (index + 1));
+        }
+
         void TurnJourneyPage(SPJQuestBook book, int direction)
         {
             if (book == null) return;

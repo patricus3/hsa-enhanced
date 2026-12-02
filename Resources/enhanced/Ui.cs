@@ -607,7 +607,7 @@ namespace HSAEnhanced
         }
 
         // (text object, text) for each text shown under `root` that is not on a button, in reading order
-        internal static List<KeyValuePair<Component, string>> TextsUnder(GameObject root)
+        internal static List<KeyValuePair<Component, string>> TextsUnder(GameObject root, bool includeButtonText = false)
         {
             var found = new List<KeyValuePair<Component, string>>();
             if (root == null) return found;
@@ -615,7 +615,7 @@ namespace HSAEnhanced
             foreach (var ut in root.GetComponentsInChildren<UberText>(false))
             {
                 if (ut == null || !ut.isActiveAndEnabled) continue;
-                if (ut.GetComponentInParent<PegUIElement>() != null || ut.GetComponentInParent<Clickable>() != null) continue;
+                if (!includeButtonText && (ut.GetComponentInParent<PegUIElement>() != null || ut.GetComponentInParent<Clickable>() != null)) continue;
                 var s = ShownText(ut.Text);
                 if (!HasWords(s) || !seen.Add(s)) continue;
                 found.Add(new KeyValuePair<Component, string>(ut, Currency(ut, s)));

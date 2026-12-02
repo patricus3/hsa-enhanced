@@ -15,11 +15,31 @@ namespace HSAEnhanced
         static PopupBase s_popup;
         static PanelUI s_screen;
         static float s_next;
+        static readonly List<GameObject> s_dismissedPopups = new List<GameObject>();
         static string s_optionsTrace;
         static float s_optionsRetryUntil, s_optionsRetryAt;
 
         // popups our own screens read themselves (the friends list's own popups, ...)
         internal static readonly List<Func<GameObject, bool>> Claims = new List<Func<GameObject, bool>>();
+
+        internal static void RememberDismissedPopup(GameObject root)
+        {
+            if (root == null) return;
+            foreach (var dismissed in s_dismissedPopups)
+                if (ReferenceEquals(dismissed, root)) return;
+            s_dismissedPopups.Add(root);
+        }
+
+        static bool WasDismissed(GameObject root)
+        {
+            for (int i = s_dismissedPopups.Count - 1; i >= 0; i--)
+            {
+                var dismissed = s_dismissedPopups[i];
+                if (dismissed == null) { s_dismissedPopups.RemoveAt(i); continue; }
+                if (ReferenceEquals(dismissed, root)) return true;
+            }
+            return false;
+        }
 
         internal static void Tick()
         {
@@ -29,6 +49,12 @@ namespace HSAEnhanced
             RetryOptionsOpen();
 
             var popup = TopPopup();
+            if (popup != null && WasDismissed(popup))
+            {
+                Log.Once("popup: keeping dismissed popup instance closed (" + popup.name + ")");
+                popup.SetActive(false);
+                popup = null;
+            }
             if (s_popup != null && (popup == null || s_popup.Root != popup)) { var old = s_popup; s_popup = null; Focus.Pop(old); }
             // a card that shows up after the popup (a reward scroll's card loads late): read as a
             // card, not as loose texts (its cost, name, text and stats each an item of their own)
@@ -320,6 +346,8 @@ namespace HSAEnhanced
         readonly bool m_popup;
         Menu m_menu;
         float m_next;
+        float m_nextStoryPreview;
+        string m_storyPreview;
         string m_signature;
 
         internal PanelUI(GameObject root, bool popup) { m_rootObject = root; m_popup = popup; }
@@ -395,6 +423,28 @@ namespace HSAEnhanced
                     found.Add(new GameButton { Target = t.Key, Label = text, Click = () => Say(text) });
                 }
                 Ui.SortByScreen(found);
+                if (Root != null && Root.name == "ClosedEnvelopeParent")
+                {
+                    var preview = new List<string>();
+                    if (Time.unscaledTime >= m_nextStoryPreview)
+                    {
+                        m_nextStoryPreview = Time.unscaledTime + 1f;
+                        m_storyPreview = JournalUI.StoryPreview();
+                    }
+                    if (!string.IsNullOrEmpty(m_storyPreview)) preview.Add(m_storyPreview);
+                    foreach (var t in Ui.TextsUnder(Root, true))
+                        if (!labels.Contains(t.Value) && !preview.Contains(t.Value)) preview.Add(t.Value);
+                    string text;
+                    if (preview.Count == 0)
+                        text = "No readable story preview is available. Continue is still available if you choose to proceed.";
+                    else text = Str.Join("Story preview", string.Join(". ", preview.ToArray()));
+                    found.Insert(0, new GameButton
+                    {
+                        Target = Root.transform,
+                        Label = text,
+                        Click = () => Say(text, true)
+                    });
+                }
                 // a new player's tip popup (deck styles, reward track): its OK (and any button on it)
                 // closes it the game's way
                 var tip = NewPlayerTip(Dialog());
@@ -480,7 +530,8 @@ namespace HSAEnhanced
                 }, button.Label);
             }
             // a popup with no Back / Close button of its own on the list (an icon with no text): Close
-            if (m_popup && Dialog() != null && !items.Exists(b => Labels.IsBack(b.Label)))
+            if (m_popup && (Dialog() != null || Root != null && Root.GetComponent<PopupRoot>() != null)
+                && !items.Exists(b => Labels.IsBack(b.Label)))
                 menu.AddOption(Str.Word("GLOBAL_BUTTON_CLOSE"), () => TryClose(), "close");
             var k = menu.IndexOfKey(key);
             menu.Index = k >= 0 ? k : at;
@@ -544,13 +595,23 @@ namespace HSAEnhanced
                 return true;
             }
             var dialog = Dialog();
-            if (dialog == null) return false;
-            var tip = NewPlayerTip(dialog);
-            if (tip != null) { CloseTip(tip); return true; }
-            var widget = dialog.GetComponent<Hearthstone.UI.Widget>();
-            if (widget != null) { Log.Info("popup: dismissed " + dialog.GetType().Name); widget.TriggerEvent("CODE_DISMISS"); }
-            if (dialog.IsShown()) { Log.Info("popup: hidden " + dialog.GetType().Name); dialog.Hide(); }
-            return true;
+            if (dialog != null)
+            {
+                var tip = NewPlayerTip(dialog);
+                if (tip != null) { CloseTip(tip); return true; }
+                var widget = dialog.GetComponent<Hearthstone.UI.Widget>();
+                if (widget != null) { Log.Info("popup: dismissed " + dialog.GetType().Name); widget.TriggerEvent("CODE_DISMISS"); }
+                if (dialog.IsShown()) { Log.Info("popup: hidden " + dialog.GetType().Name); dialog.Hide(); }
+                return true;
+            }
+            if (Root.GetComponent<PopupRoot>() != null)
+            {
+                Log.Info("popup: dismissed through PopupRoot " + Root.name);
+                Generic.RememberDismissedPopup(Root);
+                Root.SetActive(false);
+                return true;
+            }
+            return false;
         }
 
         // The new player's tip popups (NPPG_ prefabs): the deck styles popup in front of the deck
