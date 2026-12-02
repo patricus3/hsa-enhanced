@@ -119,6 +119,60 @@ namespace HSAEnhanced
             speaker.Say(Str.Join(Word("GLUE_OFFLINE_FEATURE_DISABLED_HEADER"), Word("GLUE_OFFLINE_FEATURE_DISABLED_BODY")));
             return false;
         }
+
+        // Marks the current special event letter as seen the game's way so ClosedEnvelopeParent
+        // does not reappear on subsequent Journal opens or restarts.
+        internal static void MarkEventSeen(GameObject popupRoot = null)
+        {
+            try
+            {
+                bool handled = false;
+                var tabs = new HashSet<EventTabDisplay>();
+                var parentTab = popupRoot == null ? null : popupRoot.GetComponentInParent<EventTabDisplay>();
+                if (parentTab != null) tabs.Add(parentTab);
+                foreach (var tab in UnityEngine.Object.FindObjectsByType<EventTabDisplay>(FindObjectsSortMode.None))
+                    if (tab != null) tabs.Add(tab);
+                foreach (var tab in tabs)
+                {
+                    var widget = Ref.Get<Hearthstone.UI.Widget>(tab, "m_widget");
+                    var meta = widget == null ? null : widget.GetDataModel<JournalMetaDataModel>();
+                    var rec = Ref.Get<SpecialEventDbfRecord>(tab, "m_specialEventRecord");
+                    if (meta != null && rec != null && Ref.Call(tab, "HandleEvent", "CODE_EVENT_TYPE_LAST_SEEN"))
+                        handled = true;
+                    if (widget != null) widget.TriggerEvent("HIDE_INFO_LETTER_INSTANT");
+                }
+                if (!handled)
+                {
+                    var events = SpecialEventManager.Get();
+                    var current = events == null ? null : events.GetCurrentSpecialEvent(false);
+                    var record = current ?? (events == null ? null : events.GetUpcomingSpecialEvent(TimeSpan.FromDays(7)));
+                    var save = GameSaveDataManager.Get();
+                    if (record != null && save != null)
+                    {
+                        save.SaveSubkey(new GameSaveDataManager.SubkeySaveRequest(
+                            GameSaveKeyId.PROGRESSION,
+                            GameSaveKeySubkeyId.PROGRESSION_EVENT_TAB_EVENT_TYPE_LAST_SEEN,
+                            new long[] { (long)record.SpecialEventType }), null);
+                        if (current != null)
+                            save.SaveSubkey(new GameSaveDataManager.SubkeySaveRequest(
+                                GameSaveKeyId.PROGRESSION,
+                                GameSaveKeySubkeyId.PROGRESSION_EVENT_TAB_ACTIVE_EVENT_LAST_SEEN,
+                                new long[] { current.ID }), null);
+                        var tray = UnityEngine.Object.FindObjectOfType<JournalTrayDisplay>();
+                        var trayMeta = tray == null ? null : Ref.Get<JournalMetaDataModel>(tray, "m_journalMetaDatamodel");
+                        if (trayMeta != null) { trayMeta.EventIsNew = false; trayMeta.EventIsEndingSoon = false; }
+                        handled = true;
+                    }
+                }
+                if (popupRoot != null)
+                {
+                    var catchup = popupRoot.GetComponentInParent<CatchupPackCustomVisualReward>();
+                    if (catchup != null) Ref.Call(catchup, "HandleCatchupLetterEvent", "CODE_ON_LETTER_HIDDEN");
+                }
+                if (handled) Log.Info("journal: marked special event seen");
+            }
+            catch (Exception e) { Log.Error(e); }
+        }
     }
 
     class JournalUI : Core.Screen
@@ -838,6 +892,7 @@ namespace HSAEnhanced
         {
             var model = SpecialEventManager.Get().GetEventDataModelForCurrentEvent();
             if (model == null) { ShowMain(0); return; }
+            Journal.MarkEventSeen();
             var menu = new Core.Menu(this, Str.Clean(model.Name), () => ShowMain(0));
             // The menu speaks its first row when opened. Put the event's full introduction there
             // so the description is announced immediately instead of requiring Down several times.

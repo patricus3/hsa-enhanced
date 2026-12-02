@@ -423,28 +423,6 @@ namespace HSAEnhanced
                     found.Add(new GameButton { Target = t.Key, Label = text, Click = () => Say(text) });
                 }
                 Ui.SortByScreen(found);
-                if (Root != null && Root.name == "ClosedEnvelopeParent")
-                {
-                    var preview = new List<string>();
-                    if (Time.unscaledTime >= m_nextStoryPreview)
-                    {
-                        m_nextStoryPreview = Time.unscaledTime + 1f;
-                        m_storyPreview = JournalUI.StoryPreview();
-                    }
-                    if (!string.IsNullOrEmpty(m_storyPreview)) preview.Add(m_storyPreview);
-                    foreach (var t in Ui.TextsUnder(Root, true))
-                        if (!labels.Contains(t.Value) && !preview.Contains(t.Value)) preview.Add(t.Value);
-                    string text;
-                    if (preview.Count == 0)
-                        text = "No readable story preview is available. Continue is still available if you choose to proceed.";
-                    else text = Str.Join("Story preview", string.Join(". ", preview.ToArray()));
-                    found.Insert(0, new GameButton
-                    {
-                        Target = Root.transform,
-                        Label = text,
-                        Click = () => Say(text, true)
-                    });
-                }
                 // a new player's tip popup (deck styles, reward track): its OK (and any button on it)
                 // closes it the game's way
                 var tip = NewPlayerTip(Dialog());
@@ -466,6 +444,28 @@ namespace HSAEnhanced
                     }
                     else
                         found.Add(new GameButton { Target = root == null ? null : root.transform, Label = Str.Word("GLOBAL_CONTINUE"), Click = () => Core.Click.Mouse(root) });
+                }
+                if (Root != null && Root.name == "ClosedEnvelopeParent")
+                {
+                    var preview = new List<string>();
+                    if (Time.unscaledTime >= m_nextStoryPreview)
+                    {
+                        m_nextStoryPreview = Time.unscaledTime + 1f;
+                        m_storyPreview = JournalUI.StoryPreview();
+                    }
+                    if (!string.IsNullOrEmpty(m_storyPreview)) preview.Add(m_storyPreview);
+                    foreach (var t in Ui.TextsUnder(Root, true))
+                        if (!labels.Contains(t.Value) && !preview.Contains(t.Value)) preview.Add(t.Value);
+                    string text;
+                    if (preview.Count == 0)
+                        text = "No readable story preview is available. Continue is still available if you choose to proceed.";
+                    else text = Str.Join("Story preview", string.Join(". ", preview.ToArray()));
+                    found.Insert(0, new GameButton
+                    {
+                        Target = Root.transform,
+                        Label = text,
+                        Click = () => Say(text, true)
+                    });
                 }
                 // a reward scroll: what it gives first, from its data
                 var rewards = RewardText.ScrollItems(Root);
@@ -607,7 +607,9 @@ namespace HSAEnhanced
             if (Root.GetComponent<PopupRoot>() != null)
             {
                 Log.Info("popup: dismissed through PopupRoot " + Root.name);
+                if (Root.name == "ClosedEnvelopeParent") Journal.MarkEventSeen(Root);
                 Generic.RememberDismissedPopup(Root);
+                try { var ctx = UIContext.GetRoot(); if (ctx != null) ctx.DismissPopup(Root); } catch (Exception e) { Log.Error(e); }
                 Root.SetActive(false);
                 return true;
             }
