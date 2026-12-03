@@ -347,6 +347,8 @@ namespace HSAEnhanced
             if (Keys.Back.Pressed || Keys.Escape.Pressed)
             {
                 foreach (var b in m_buttons) if (Labels.IsBack(b.Label)) { b.Click(); return true; }
+                var rewardScroll = m_root == null ? null : m_root.GetComponentInParent<Hearthstone.Progression.RewardScroll>() ?? m_root.GetComponentInChildren<Hearthstone.Progression.RewardScroll>();
+                if (rewardScroll != null) { Log.Info("popup: hidden RewardScroll"); rewardScroll.Hide(false); return true; }
                 if (m_buttons.Count == 1) { m_buttons[0].Click(); return true; }
                 return Keys.Back.Pressed;
             }
@@ -652,8 +654,63 @@ namespace HSAEnhanced
                 buttonList.Hide();
                 return true;
             }
+            // Popups owned by PopupDisplayManager must be closed through their own Hide/Close methods
+            // so their OnHidden callbacks clear PopupDisplayManager.s_isShowing (otherwise Box.OnButtonPressed
+            // silently ignores all main-menu button clicks for the rest of the session).
+            var rewardScroll = Root.GetComponentInParent<Hearthstone.Progression.RewardScroll>() ?? Root.GetComponentInChildren<Hearthstone.Progression.RewardScroll>();
+            if (rewardScroll != null)
+            {
+                Log.Info("popup: hidden RewardScroll");
+                rewardScroll.Hide(false);
+                return true;
+            }
+            var questToast = Root.GetComponentInParent<QuestToast>() ?? Root.GetComponentInChildren<QuestToast>();
+            if (questToast != null)
+            {
+                Log.Info("popup: closed QuestToast");
+                questToast.CloseQuestToast();
+                return true;
+            }
+            var spjToast = Root.GetComponentInParent<SpjMissionToast>() ?? Root.GetComponentInChildren<SpjMissionToast>();
+            if (spjToast != null)
+            {
+                Log.Info("popup: hidden SpjMissionToast");
+                SpjMissionToast.HideSpjMissionToast();
+                return true;
+            }
+            var eventEnded = Root.GetComponentInParent<EventEndedPopup>() ?? Root.GetComponentInChildren<EventEndedPopup>();
+            if (eventEnded != null)
+            {
+                Log.Info("popup: hidden EventEndedPopup");
+                eventEnded.Hide();
+                return true;
+            }
+            var seasonRoll = Root.GetComponentInParent<RewardTrackSeasonRoll>() ?? Root.GetComponentInChildren<RewardTrackSeasonRoll>();
+            if (seasonRoll != null)
+            {
+                Log.Info("popup: hidden RewardTrackSeasonRoll");
+                seasonRoll.Hide();
+                return true;
+            }
+            var chooseOne = Root.GetComponentInParent<RewardListChooseOneItemPopup>() ?? Root.GetComponentInChildren<RewardListChooseOneItemPopup>();
+            if (chooseOne != null)
+            {
+                Log.Info("popup: hidden RewardListChooseOneItemPopup");
+                chooseOne.Hide();
+                return true;
+            }
             if (Root.GetComponent<PopupRoot>() != null)
             {
+                if (Root.name != "ClosedEnvelopeParent")
+                {
+                    var interactives = Items().FindAll(b => b.Target is PegUIElement || b.Target is Hearthstone.UI.Clickable);
+                    if (interactives.Count == 1)
+                    {
+                        Log.Info("popup: closed by single clickable " + interactives[0].Label);
+                        interactives[0].Click();
+                        return true;
+                    }
+                }
                 Log.Info("popup: dismissed through PopupRoot " + Root.name);
                 if (Root.name == "ClosedEnvelopeParent") Journal.MarkEventSeen(Root);
                 Generic.RememberDismissedPopup(Root);

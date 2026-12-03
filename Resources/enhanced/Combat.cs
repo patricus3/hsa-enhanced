@@ -275,7 +275,7 @@ namespace HSAEnhanced
                 if (gs.IsInTargetMode() || gs.GetResponseMode() == GameState.ResponseMode.OPTION_TARGET || gs.GetResponseMode() == GameState.ResponseMode.OPTION_REVERSE_TARGET) return gs.IsValidOptionTarget(e, true);
                 if (gs.IsInSubOptionMode()) return gs.IsValidSubOption(e);
                 if (gs.IsInChoiceMode()) return gs.IsChoice(e);
-                if (gs.IsInMainOptionMode()) return gs.IsValidOption(e);
+                if (gs.IsInMainOptionMode()) return gs.IsValidOption(e) || BgPlay.CanHoverAction(gs, e);
             }
             catch { }
             return false;

@@ -634,14 +634,25 @@ namespace HSAEnhanced
             }
             if (Keys.Enter.Pressed && e != null && e.GetZone() == TAG_ZONE.PLAY && e.IsControlledByFriendlySidePlayer() && e.IsMinion())
             {
-                if (!gs.IsValidOption(e)) { ui.Act(card); return true; }
+                if (!card.IsInputEnabled() || e.HasTag(GAME_TAG.CANT_MOVE_MINION)) { ui.Say(Str.Join(Name(e), Str.Unavailable)); return true; }
+                PlayErrors.ErrorType err; int? errParam; Entity errEntity;
+                if (FindHoverOption(gs, e, out err, out errParam, out errEntity) < 0) { SayHoverError(ui, err, errParam, errEntity, e); return true; }
                 s_ask = Ask.Sell; s_askKey = null; s_askEntity = e;
                 ui.Say(Speech.S(K.BATTLEGROUNDS_GAMEPLAY_QUERY_SELL_MINION, Name(e)));
                 return true;
             }
             if (Keys.Enter.Pressed && e != null && e.GetZone() == TAG_ZONE.PLAY && !e.IsControlledByFriendlySidePlayer() && !e.IsHero())
             {
-                if (!gs.IsValidOption(e)) { ui.Act(card); return true; }
+                if (!card.IsInputEnabled() || e.HasTag(GAME_TAG.CANT_MOVE_MINION)) { ui.Say(Str.Join(Name(e), Str.Unavailable)); return true; }
+                if (e.HasTag(GAME_TAG.IS_A_SHOP_CHOICE_CARD))
+                {
+                    if (!gs.IsValidOption(e)) { ui.Act(card); return true; }
+                }
+                else
+                {
+                    PlayErrors.ErrorType err; int? errParam; Entity errEntity;
+                    if (FindHoverOption(gs, e, out err, out errParam, out errEntity) < 0) { SayHoverError(ui, err, errParam, errEntity, e); return true; }
+                }
                 s_ask = Ask.Buy; s_askKey = null; s_askEntity = e;
                 ui.Say(Speech.S(K.BATTLEGROUNDS_GAMEPLAY_QUERY_BUY_MINION, Name(e)));
                 return true;
@@ -725,40 +736,190 @@ namespace HSAEnhanced
                 case Ask.Buy:
                     if (entity == null || entity.GetZone() != TAG_ZONE.PLAY) return;
                     Log.Info("battlegrounds: buy " + entity.GetName());
-                    Drop(ui, entity, false, Me.GetBattlefieldZone().GetCardCount() + 1);
+                    if (entity.HasTag(GAME_TAG.IS_A_SHOP_CHOICE_CARD))
+                    {
+                        HSAEnhanced.Combat.WhenReady(ui, entity, () =>
+                        {
+                            if (!InputManager.Get().DoNetworkResponse(entity, true, GAME_TAG.TAG_NOT_SET))
+                                ui.Say(Str.Join(Name(entity), Str.Unavailable));
+                        });
+                    }
+                    else
+                    {
+                        DoHover(ui, entity);
+                    }
                     return;
                 case Ask.Sell:
                     if (entity == null || entity.GetZone() != TAG_ZONE.PLAY) return;
                     Log.Info("battlegrounds: sell " + entity.GetName());
-                    Drop(ui, entity, true, Them.GetBattlefieldZone().GetCardCount() + 1);
+                    DoHover(ui, entity);
                     return;
             }
         }
 
-        // as the game's drop of a held minion: onto a side, at a slot (1: leftmost gap); a minion
-        // that has a disguised action (the shop's) goes to the side it is dropped on, the opposing
-        // side (Bob's) with the DISGUISED keyword: a sale
-        static void Drop(MatchUI ui, Entity e, bool ontoBob, int slot)
+        // Battlegrounds Buy and Sell are POWER options on the friendly ZoneMoveMinionHoverTarget
+        // entities with the minion/tavern spell as the selected target (matching
+        // MoveMinionHoverTarget.DropCardOnHoverTarget and GameState.HasValidHoverTargetForMovedMinion).
+        static List<Card> HoverTargets()
+        {
+            var list = new List<Card>();
+            var zm = ZoneMgr.Get();
+            if (zm == null) return list;
+            foreach (var z in zm.FindZonesOfType<ZoneMoveMinionHoverTarget>(Player.Side.FRIENDLY))
+                if (z != null) list.AddRange(z.GetCards());
+            return list;
+        }
+
+        internal static bool CanHoverAction(GameState gs, Entity e)
+        {
+            if (!Active || !Recruit || gs == null || e == null) return false;
+            if (e.GetZone() != TAG_ZONE.PLAY || e.IsHero() || e.HasTag(GAME_TAG.CANT_MOVE_MINION)) return false;
+            var card = e.GetCard();
+            if (card != null && !card.IsInputEnabled()) return false;
+            PlayErrors.ErrorType err; int? errParam; Entity errEntity;
+            return FindHoverOption(gs, e, out err, out errParam, out errEntity) >= 0;
+        }
+
+        static int FindHoverOption(GameState gs, Entity e, out PlayErrors.ErrorType err, out int? errParam, out Entity errEntity)
+        {
+            err = PlayErrors.ErrorType.INVALID;
+            errParam = null;
+            errEntity = e;
+            if (gs == null || e == null) return -1;
+            var packet = gs.GetOptionsPacket();
+            if (packet == null || packet.List == null) return -1;
+            var hovers = HoverTargets();
+            if (hovers.Count == 0) return -1;
+
+            int entityId = e.GetEntityId();
+            bool opposing = !e.IsControlledByFriendlySidePlayer();
+            var targetErr = PlayErrors.ErrorType.INVALID;
+            int? targetErrParam = null;
+            Entity targetErrEntity = e;
+            var mainErr = PlayErrors.ErrorType.INVALID;
+            int? mainErrParam = null;
+            Entity mainErrEntity = e;
+
+            for (int i = 0; i < packet.List.Count; i++)
+            {
+                var opt = packet.List[i];
+                if (opt == null || opt.Type != Network.Options.Option.OptionType.POWER || opt.Main == null) continue;
+                Card hoverCard = null;
+                foreach (var c in hovers)
+                {
+                    var he = c == null ? null : c.GetEntity();
+                    if (he != null && he.GetEntityId() == opt.Main.ID) { hoverCard = c; break; }
+                }
+                if (hoverCard == null) continue;
+
+                bool validTarget = opt.Main.IsValidTarget(entityId);
+                bool validMain = opt.Main.PlayErrorInfo != null && opt.Main.PlayErrorInfo.IsValid();
+                if (validTarget && validMain) return i;
+
+                if (!validMain && opt.Main.PlayErrorInfo != null)
+                {
+                    var pe = opt.Main.PlayErrorInfo.PlayError;
+                    if (pe != PlayErrors.ErrorType.INVALID && pe != PlayErrors.ErrorType.NONE && pe != PlayErrors.ErrorType.REQ_TARGET_TO_PLAY)
+                    {
+                        if (validTarget)
+                        {
+                            err = pe;
+                            errParam = opt.Main.PlayErrorInfo.PlayErrorParam;
+                            errEntity = hoverCard.GetEntity() ?? e;
+                        }
+                        else if (opposing && mainErr == PlayErrors.ErrorType.INVALID)
+                        {
+                            mainErr = pe;
+                            mainErrParam = opt.Main.PlayErrorInfo.PlayErrorParam;
+                            mainErrEntity = hoverCard.GetEntity() ?? e;
+                        }
+                    }
+                }
+                else if (!validTarget && targetErr == PlayErrors.ErrorType.INVALID)
+                {
+                    var te = opt.Main.GetErrorForTarget(entityId);
+                    if (te != PlayErrors.ErrorType.INVALID && te != PlayErrors.ErrorType.NONE
+                        && te != PlayErrors.ErrorType.REQ_TARGET_TO_PLAY
+                        && te != PlayErrors.ErrorType.REQ_FRIENDLY_TARGET
+                        && te != PlayErrors.ErrorType.REQ_ENEMY_TARGET)
+                    {
+                        targetErr = te;
+                        targetErrParam = opt.Main.GetErrorParamForTarget(entityId);
+                        targetErrEntity = hoverCard.GetEntity() ?? e;
+                    }
+                }
+            }
+
+            if (err == PlayErrors.ErrorType.INVALID)
+            {
+                if (targetErr != PlayErrors.ErrorType.INVALID)
+                {
+                    err = targetErr;
+                    errParam = targetErrParam;
+                    errEntity = targetErrEntity;
+                }
+                else if (mainErr != PlayErrors.ErrorType.INVALID)
+                {
+                    err = mainErr;
+                    errParam = mainErrParam;
+                    errEntity = mainErrEntity;
+                }
+                else if (e.IsDormant())
+                {
+                    err = PlayErrors.ErrorType.REQ_TARGET_NOT_UNTOUCHABLE;
+                }
+            }
+            return -1;
+        }
+
+        static void SayHoverError(MatchUI ui, PlayErrors.ErrorType err, int? errParam, Entity errEntity, Entity e)
+        {
+            if (err != PlayErrors.ErrorType.INVALID && err != PlayErrors.ErrorType.NONE)
+            {
+                try { PlayErrors.DisplayPlayError(err, errParam, errEntity ?? e); return; }
+                catch (Exception ex) { Log.Error(ex); }
+            }
+            ui.Say(Str.Join(Name(e), Str.Unavailable));
+        }
+
+        static void DoHover(MatchUI ui, Entity e)
+        {
+            HSAEnhanced.Combat.WhenReady(ui, e, () =>
+            {
+                var gs = GS;
+                PlayErrors.ErrorType err; int? errParam; Entity errEntity;
+                int opt = FindHoverOption(gs, e, out err, out errParam, out errEntity);
+                if (opt < 0) { SayHoverError(ui, err, errParam, errEntity, e); return; }
+                var think = ThinkEmoteManager.Get();
+                if (think != null) think.NotifyOfActivity();
+                gs.SetSelectedOption(opt);
+                gs.SetSelectedOptionTarget(e.GetEntityId());
+                gs.SetSelectedOptionPosition(0);
+                gs.SendOption();
+                var card = e.GetCard();
+                if (card != null) card.UpdateActorState(false);
+            });
+        }
+
+        // reordering a friendly minion on our own board: slot 1 is the leftmost gap
+        static void MoveMinion(MatchUI ui, Entity e, int slot)
         {
             var card = e.GetCard();
             var friendly = ZoneMgr.Get().FindZoneOfType<ZonePlay>(Player.Side.FRIENDLY);
-            var bob = ZoneMgr.Get().FindZoneOfType<ZonePlay>(Player.Side.OPPOSING);
-            Zone zone = e.IsControlledByFriendlySidePlayer() ? friendly : bob;
-            bool disguised = e.HasDisguisedAction();
-            if (disguised) zone = ontoBob ? bob : friendly;
+            if (friendly == null) return;
             int pos;
             bool dragged = card != null && card.IsBeingDragged;
             try
             {
                 if (card != null) card.IsBeingDragged = true;
-                pos = ZoneMgr.Get().PredictZonePosition(e, zone, slot);
+                pos = ZoneMgr.Get().PredictZonePosition(e, friendly, slot);
             }
             finally { if (card != null) card.IsBeingDragged = dragged; }
-            var keyword = disguised && ontoBob ? GAME_TAG.DISGUISED : GAME_TAG.TAG_NOT_SET;
+            if (pos < 0) { ui.Say(Str.Join(Name(e), Str.Unavailable)); return; }
             HSAEnhanced.Combat.WhenReady(ui, e, () =>
             {
                 GS.SetSelectedOptionPosition(pos);
-                if (!InputManager.Get().DoNetworkResponse(e, true, keyword)) { GS.SetSelectedOptionPosition(0); ui.Say(Str.Join(Name(e), Str.Unavailable)); }
+                if (!InputManager.Get().DoNetworkResponse(e, true, GAME_TAG.TAG_NOT_SET)) { GS.SetSelectedOptionPosition(0); ui.Say(Str.Join(Name(e), Str.Unavailable)); }
             });
         }
         #endregion
@@ -802,7 +963,7 @@ namespace HSAEnhanced
                 var e = s_moving; s_moving = null;
                 var at = e.GetZonePosition();
                 Log.Info("battlegrounds: move " + e.GetName() + " from " + at + " to " + s_movePos);
-                if (at != s_movePos) Drop(ui, e, false, s_movePos);
+                if (at != s_movePos) MoveMinion(ui, e, s_movePos);
                 return true;
             }
             else if (Keys.Back.Pressed) { var e = s_moving; s_moving = null; ui.Say(Name(e)); return true; }

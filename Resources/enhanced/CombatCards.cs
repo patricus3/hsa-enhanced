@@ -249,7 +249,7 @@ namespace HSAEnhanced
                 lines.Add(Description(e));
             lines.AddRange(DarkGift(e));
                 lines.Add(Race(e));
-                if (e.IsMinion()) lines.Add(Cost(e));
+                if (e.IsMinion() || e.IsBaconSpell()) lines.Add(Cost(e));
                 lines.Add(Rarity(e));
                 return;
             }
