@@ -63,6 +63,8 @@ namespace HSAEnhanced
             // packing and sending, off the game's thread (reading logs and the upload take a moment)
             bool ok = false; string why = null;
             var noteHead = note.Length > 300 ? note.Substring(0, 300) : note;
+            // not Thread.IsAlive: the Mac game's stripped mscorlib doesn't have it
+            var finished = new System.Threading.ManualResetEvent(false);
             var worker = new System.Threading.Thread(() =>
             {
                 try
@@ -73,10 +75,11 @@ namespace HSAEnhanced
                     ok = Upload(packed, name, noteHead, version, out why);
                 }
                 catch (Exception e) { while (e.InnerException != null) e = e.InnerException; why = e.Message; }
+                finally { finished.Set(); }
             });
             worker.IsBackground = true;
             worker.Start();
-            while (worker.IsAlive) yield return null;
+            while (!finished.WaitOne(0)) yield return null;
             Done(ok, why);
         }
 
