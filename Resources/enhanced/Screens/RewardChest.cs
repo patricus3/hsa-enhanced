@@ -215,15 +215,10 @@ namespace HSAEnhanced
             }
             var what = reward.Data == null ? null : Describe(reward.Data);
             title = !string.IsNullOrEmpty(head) ? head : what ?? "";
-            foreach (var t in new[] { what != title ? what : null, details, source })
-            {
-                if (string.IsNullOrEmpty(t)) continue;
-                var text = t;
-                items.Add(new GameButton { Target = reward, Label = text, Click = () => Say(text) });
-            }
             var r = reward;
-            items.Add(new GameButton { Target = reward, Way = true, Label = Str.Word("GLOBAL_CONTINUE"), Click = () =>
+            Action accept = () =>
             {
+                if (Time.unscaledTime < m_openingUntil) return;
                 Log.Info("rewards: continue past " + r.name);
                 // after a match the end screen shows the reward and listens for its own continue
                 // click (the reward's catcher has no listener there): click the end screen instead
@@ -231,6 +226,13 @@ namespace HSAEnhanced
                 if (end != null && Ref.Get<Reward>(end, "m_currentlyShowingReward") == r
                     && end.m_hitbox != null && end.m_hitbox.gameObject.activeInHierarchy)
                 {
+                    if (end.IsPlayingBlockingAnim())
+                    {
+                        m_openingUntil = Time.unscaledTime + 1.5f;
+                        Log.Info("rewards: waiting for end screen blocking anim to continue");
+                        Jobs.Run(ContinueEndScreenWhenReady(end, r));
+                        return;
+                    }
                     Log.Info("rewards: continue the end screen");
                     Core.Click.Peg(end.m_hitbox);
                     return;
@@ -241,8 +243,32 @@ namespace HSAEnhanced
                 if (Ref.Call(r, "OnClickReleased", new object[] { null })) return;
                 if (r.m_clickCatcher != null && r.m_clickCatcher.gameObject.activeInHierarchy) Core.Click.Peg(r.m_clickCatcher);
                 else Core.Click.Mouse(r.gameObject);
-            } });
+            };
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!string.IsNullOrEmpty(title)) seen.Add(title);
+            foreach (var t in new[] { what, details, source })
+            {
+                if (string.IsNullOrEmpty(t) || !seen.Add(t)) continue;
+                items.Add(new GameButton { Target = reward, Label = t, Click = accept });
+            }
+            items.Add(new GameButton { Target = reward, Way = true, Label = Str.Word("GLOBAL_CONTINUE"), Click = accept });
             return true;
+        }
+
+        System.Collections.IEnumerator ContinueEndScreenWhenReady(EndGameScreen end, Reward r)
+        {
+            float until = Time.unscaledTime + 1.5f;
+            while (Time.unscaledTime < until && end != null && r != null && r.gameObject.activeInHierarchy
+                && Ref.Get<Reward>(end, "m_currentlyShowingReward") == r && end.IsPlayingBlockingAnim())
+                yield return null;
+            m_openingUntil = 0f;
+            if (end != null && r != null && r.gameObject.activeInHierarchy
+                && Ref.Get<Reward>(end, "m_currentlyShowingReward") == r
+                && end.m_hitbox != null && end.m_hitbox.gameObject.activeInHierarchy)
+            {
+                Log.Info("rewards: continue the end screen (after blocking anim)");
+                Core.Click.Peg(end.m_hitbox);
+            }
         }
 
         internal override bool HandleKey() { return m_menu != null && m_menu.HandleKey(); }

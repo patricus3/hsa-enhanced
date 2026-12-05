@@ -35,6 +35,20 @@ namespace HSAEnhanced
             var lines = new List<string>();
             try
             {
+                // dust, gold and packs with their amounts ("30 arcane dust", "2 card packs, <set>"): the
+                // game's own reward text has no pack count, and "Arcane Dust: 30" read badly
+                var dust = data as ArcaneDustRewardData;
+                if (dust != null) { lines.Add(Speech.S("ACCESSIBILITY_UI_REWARD_N_ARCANE_DUST", dust.Amount)); return Clean(lines); }
+                var gold = data as GoldRewardData;
+                if (gold != null) { lines.Add(Speech.S("ACCESSIBILITY_UI_REWARD_N_GOLD", gold.Amount)); return Clean(lines); }
+                var pack = data as BoosterPackRewardData;
+                if (pack != null)
+                {
+                    string packName = null;
+                    try { packName = Str.Clean(BoosterPackUtils.GetBoosterPackName(GameDbf.Booster.GetRecord(pack.Id))); } catch { }
+                    lines.Add(Str.Join(Speech.S("ACCESSIBILITY_UI_REWARD_N_CARD_PACKS", Math.Max(1, pack.Count)), packName));
+                    return Clean(lines);
+                }
                 // a new ability: the mercenary and the ability, as the reward's cards show them
                 var unlock = data as MercenariesAbilityUnlockRewardData;
                 if (unlock != null)
@@ -66,6 +80,19 @@ namespace HSAEnhanced
                     var merc = CollectionManager.Get().GetMercenary(coin.MercenaryId);
                     var name = merc == null ? null : Str.Clean(merc.m_mercShortName ?? merc.m_mercName);
                     lines.Add(Str.Game("GLUE_LETTUCE_REWARD_MERCENARY_TASK_COINS_REWARD", coin.Quantity, name) ?? Str.Words(coin.Quantity.ToString(), name));
+                    return Clean(lines);
+                }
+                // card back: say clearly that it is a card back along with its name and description
+                var cardBack = data as CardBackRewardData;
+                if (cardBack != null)
+                {
+                    var rec = GameDbf.CardBack.GetRecord(cardBack.CardBackID);
+                    var name = rec == null || rec.Name == null ? null : Str.Clean(rec.Name.GetString());
+                    var desc = rec == null || rec.Description == null ? null : Str.Clean(rec.Description.GetString());
+                    if (string.IsNullOrEmpty(name)) name = Str.Clean(RewardUtils.GetRewardText(data));
+                    var label = Speech.S(K.UI_REWARD_TYPE_ONE_CARD_BACK);
+                    lines.Add(Str.Join(string.IsNullOrEmpty(label) ? "Card back" : label, name));
+                    if (!string.IsNullOrEmpty(desc)) lines.Add(desc);
                     return Clean(lines);
                 }
                 // the rest: the game's own text for it (it says UNKNOWN for types it has none for),

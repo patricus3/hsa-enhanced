@@ -680,8 +680,16 @@ namespace HSAEnhanced
         static string ZoneText(List<string> names, string singular, string plural)
         {
             if (names.Count == 0) return null;
-            if (names.Count == 1) return A(singular, names[0]);
-            return A(plural, Names(names));
+            // a hidden card is named "Card": some languages' texts already say it ("Karta {0} została dodana")
+            var hidden = CombatCards.HiddenName();
+            var list = names.Count == 1 ? names[0] : Names(names);
+            var text = names.Count == 1 ? A(singular, list) : A(plural, list);
+            if (!string.IsNullOrEmpty(hidden)) text = text.Replace(hidden + " " + hidden, hidden);
+            // the same for several ("Karty {0} zostały dodane" with "2 Karty"): the text's own first word goes
+            var words = list.Split(' ');
+            var first = text.Split(' ')[0];
+            if (words.Length > 1 && first == words[words.Length - 1] && text.StartsWith(first + " " + list)) text = text.Substring(first.Length + 1);
+            return text;
         }
 
         // ---- the diff -----------------------------------------------------------------------------

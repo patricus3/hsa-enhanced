@@ -336,7 +336,26 @@ namespace HSAEnhanced
             if (s_card == null) return true;
             var e = s_card.GetEntity();
             var gs = GameState.Get();
-            if (e == null || !(ChoosingTarget(gs) ? gs.IsChoosableEntity(e) : gs.IsValidOptionTarget(e, false))) { Say(gameplay, Str.Join(e == null ? null : Str.Clean(e.GetName()), Str.Unavailable)); return true; }
+            if (e == null || !(ChoosingTarget(gs) ? gs.IsChoosableEntity(e) : gs.IsValidOptionTarget(e, false)))
+            {
+                if (e != null && !ChoosingTarget(gs))
+                {
+                    try
+                    {
+                        var sub = gs.GetSelectedNetworkSubOption();
+                        var src = sub == null ? null : gs.GetEntity(sub.ID);
+                        var err = sub == null ? PlayErrors.ErrorType.NONE : sub.GetErrorForTarget(e.GetEntityId());
+                        if (err != PlayErrors.ErrorType.NONE && err != PlayErrors.ErrorType.INVALID && src != null)
+                        {
+                            PlayErrors.DisplayPlayError(err, sub.GetErrorParamForTarget(e.GetEntityId()), src, e);
+                            return true;
+                        }
+                    }
+                    catch (Exception ex) { Log.Error(ex); }
+                }
+                Say(gameplay, Str.Join(e == null ? null : Str.Clean(e.GetName()), Str.Unavailable));
+                return true;
+            }
             WhenReady(gameplay, e, () =>
             {
                 Log.Info("combat: target " + e.GetName());

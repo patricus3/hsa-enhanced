@@ -58,7 +58,7 @@ namespace HSAEnhanced
         // closes the emote tray when the mouse is not over it; while our emote menu is open it stays.
         public static bool StandaloneEmoteInput()
         {
-            try { return EmoteUI.IsOpen; } catch { return false; }
+            try { return EmoteUI.IsOpen || EnemyEmoteUI.IsOpen; } catch { return false; }
         }
 
         // start of ChatMgr.HandleGUIInputForQuickChat; true: skipped. The game opens a chat with the

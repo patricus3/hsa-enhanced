@@ -75,14 +75,35 @@ namespace HSAEnhanced
         AssembleUIManager m_assembleManager;
         AssembleChoiceParams[] m_assembleChoiceData;
         readonly List<AssemblePartChoice> m_assembleChoices = new List<AssemblePartChoice>();
-        int m_assembleAt, m_assembleLine, m_assembleTargetLine;
-        bool m_assembleViewingTarget;
-        string m_assembleTop, m_assembleBottom, m_assembleTargetName;
+        int m_assembleAt, m_assembleLine;
+        Entity m_assembleTarget;
+        string m_assembleTargetName, m_assembleTargetHeader, m_assembleOrigTop, m_assembleOrigBottom;
+
+        static readonly System.Reflection.FieldInfo s_assembleInstanceField =
+            typeof(AssembleUIManager).GetField("m_instance", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+
+        static AssembleUIManager ActiveAssembleManager()
+        {
+            // Never call AssembleUIManager.Get(): it lazily instantiates AssembleUI.prefab
+            // with uninitialized placeholder text ("ERROR: Card text cannot be parsed for Assemble.").
+            if (s_assembleInstanceField == null) return null;
+            var inst = s_assembleInstanceField.GetValue(null) as AssembleUIManager;
+            return inst == null ? null : inst;
+        }
+
+        static bool AssembleAlive(AssembleUIManager manager)
+        {
+            return manager != null
+                && !Ref.Get<bool>(manager, "m_isPerformingOutroSequence")
+                && !Ref.Get<bool>(manager, "m_choicesConcealed");
+        }
 
         sealed class AssemblePartChoice
         {
-            internal string Name, Top, Bottom;
-            internal UIBButton TopButton, BottomButton;
+            internal string CardName, PartText;
+            internal bool IsTop;
+            internal UIBButton Button;
+            internal Entity Entity;
         }
 
         internal override bool Alive { get { return Match.InMatch; } }
@@ -101,8 +122,8 @@ namespace HSAEnhanced
                 if (gs.IsMulliganPhase()) return;
             }
 
-            var assemble = AssembleUIManager.Get();
-            if (assemble != null && Ref.Get<bool>(assemble, "m_isShowingAssembleUI"))
+            var assemble = ActiveAssembleManager();
+            if (AssembleAlive(assemble) && Ref.Get<bool>(assemble, "m_isShowingAssembleUI"))
             {
                 var choices = Ref.Get<AssembleChoiceParams[]>(assemble, "m_assembleCardProperties");
                 if (m_mode != Mode.Assemble || !ReferenceEquals(m_assembleManager, assemble) || !ReferenceEquals(m_assembleChoiceData, choices))
@@ -114,8 +135,8 @@ namespace HSAEnhanced
                 m_mode = Mode.Browse;
                 m_assembleManager = null;
                 m_assembleChoiceData = null;
+                m_assembleTarget = null;
                 m_assembleChoices.Clear();
-                m_assembleViewingTarget = false;
             }
 
             // the mulligan
@@ -170,7 +191,7 @@ namespace HSAEnhanced
             var response = gs.GetResponseMode();
             if (response != m_lastResponse)
             {
-                if ((response == GameState.ResponseMode.OPTION_TARGET || response == GameState.ResponseMode.OPTION_REVERSE_TARGET) && m_mode != Mode.Choices)
+                if ((response == GameState.ResponseMode.OPTION_TARGET || response == GameState.ResponseMode.OPTION_REVERSE_TARGET) && m_mode != Mode.Choices && !m_attackingFace)
                     Say(Speech.S(K.GAMEPLAY_CHOOSE_TARGET));
                 m_lastResponse = response;
             }
@@ -234,6 +255,15 @@ namespace HSAEnhanced
             if (m_mode == Mode.Choices && ChoiceKeys()) return true;
             if (m_mode == Mode.Place) return PlaceKeys();
 
+            // E in the opponent's turn (also right after yours ended, while the game still finishes it):
+            // "Opponent's turn", never the end-turn question
+            if ((Bind.END_TURN.Pressed || Bind.FORCE_END_TURN.Pressed) && OpponentsTurn(gs))
+            {
+                m_confirmEndTurn = false;
+                Say(Speech.S(K.GAMEPLAY_OPPONENT_TURN));
+                return true;
+            }
+
             // the end-turn question: Enter or E ends the turn, any other key cancels it (and does nothing else)
             if (m_confirmEndTurn)
             {
@@ -243,6 +273,15 @@ namespace HSAEnhanced
             }
 
             bool choiceTarget = Combat.ChoosingTarget(gs);
+            if (m_mode == Mode.Browse && Keys.Tab.Pressed)
+            {
+                var hiddenAssemble = ActiveAssembleManager();
+                if (AssembleAlive(hiddenAssemble) && !Ref.Get<bool>(hiddenAssemble, "m_isShowingAssembleUI"))
+                {
+                    var hideBtn = Ref.Get<UIBButton>(hiddenAssemble, "m_hideAssembleChoiceButton");
+                    if (hideBtn != null && hideBtn.gameObject.activeInHierarchy) { Core.Click.Peg(hideBtn); return true; }
+                }
+            }
             if (m_mode == Mode.Browse && gs.IsInChoiceMode() && !gs.IsInSubOptionMode() && !choiceTarget && Keys.Tab.Pressed)
             {
                 var mgr = ChoiceCardMgr.Get();
@@ -271,13 +310,13 @@ namespace HSAEnhanced
             }
             if (Keys.Back.Pressed && gs.IsInChoiceMode()) return true;      // a choice cannot be backed out of
 
-            // The hero is the emote control; keep Space available for other focused cards.
+            // Space on a hero in play: your hero gives your emotes, the enemy hero its squelch option
             var card = Combat.FocusedCard;
             var entity = card == null ? null : card.GetEntity();
-            if (Keys.Space.Pressed && entity != null && entity.IsHero() && entity.IsControlledByFriendlySidePlayer()
-                && (gs.IsInMainOptionMode() || !gs.IsFriendlySidePlayerTurn()))
+            if (Keys.Space.Pressed && entity != null && entity.IsHero() && entity.GetZone() == TAG_ZONE.PLAY
+                && (gs.IsInMainOptionMode() || !gs.IsFriendlySidePlayerTurn()) && !(GameMgr.Get() != null && GameMgr.Get().IsSpectator()))
             {
-                EmoteUI.Open();
+                if (entity.IsControlledByFriendlySidePlayer()) EmoteUI.Open(); else EnemyEmoteUI.Open();
                 return true;
             }
 
@@ -315,11 +354,8 @@ namespace HSAEnhanced
             if (BgPlay.Active && m_mode == Mode.Browse && !gs.IsInTargetMode() && !gs.IsGameOver()) return BgPlay.Help();
             if (m_mode == Mode.Assemble)
             {
-                if (m_assembleViewingTarget)
-                    return Speech.S("HSA_ENHANCED_ASSEMBLE_TARGET_HELP", Keys.Up.Name, Keys.Down.Name, Keys.Back.Name, Keys.Enter.Name);
                 return Speech.S("HSA_ENHANCED_ASSEMBLE_PARTS_HELP", Bind.READ_PREV_ITEM.Name, Bind.READ_NEXT_ITEM.Name,
-                    Keys.Up.Name, Keys.Down.Name, Bind.ASSEMBLE_SELECT_TOP.Name, Bind.ASSEMBLE_SELECT_BOTTOM.Name,
-                    Bind.ASSEMBLE_VIEW_TARGET.Name, Keys.Enter.Name);
+                    Keys.Up.Name, Keys.Down.Name, Keys.Enter.Name, Keys.Tab.Name, Bind.ASSEMBLE_VIEW_TARGET.Name);
             }
             if (m_mode == Mode.Choices && RewindUIManager.IsShowingRewindUI) return Speech.S("ACCESSIBILITY_GAMEPLAY_REWIND_MODE_HELP", Bind.REWIND.Name, Bind.REWIND_KEEP.Name);
             if (m_mode == Mode.Browse && gs.IsInChoiceMode() && !gs.IsInSubOptionMode() && !Combat.ChoosingTarget(gs))
@@ -345,37 +381,74 @@ namespace HSAEnhanced
             m_assembleChoices.Clear();
             m_assembleAt = 0;
             m_assembleLine = 0;
-            m_assembleTargetLine = 0;
-            m_assembleViewingTarget = false;
 
-            var target = Ref.Get<Entity>(manager, "m_assembleTarget");
-            m_assembleTargetName = target == null ? "" : Str.Clean(target.GetName());
-            m_assembleTop = ReadAssembleText(Ref.Get<UberText>(manager, "m_assembleTargetTopHalfText"));
-            m_assembleBottom = ReadAssembleText(Ref.Get<UberText>(manager, "m_assembleTargetBottomHalfText"));
+            m_assembleTarget = Ref.Get<Entity>(manager, "m_assembleTarget");
+            m_assembleTargetName = m_assembleTarget == null ? "" : Str.Clean(m_assembleTarget.GetName());
+            m_assembleTargetHeader = DescribeAssembleTarget(m_assembleTarget);
+            m_assembleOrigTop = ReadAssembleText(Ref.Get<UberText>(manager, "m_assembleTargetTopHalfText"));
+            m_assembleOrigBottom = ReadAssembleText(Ref.Get<UberText>(manager, "m_assembleTargetBottomHalfText"));
+            if ((string.IsNullOrEmpty(m_assembleOrigTop) || string.IsNullOrEmpty(m_assembleOrigBottom)) && m_assembleTarget != null)
+            {
+                try
+                {
+                    var raw = CardTextBuilder.GetAssembleRawCardTextInHand(m_assembleTarget.GetCardId());
+                    if (!string.IsNullOrEmpty(raw))
+                    {
+                        var halves = raw.Split('&');
+                        if (halves.Length >= 2)
+                        {
+                            if (string.IsNullOrEmpty(m_assembleOrigTop)) m_assembleOrigTop = Str.Clean(TextUtils.TransformCardText(halves[0]));
+                            if (string.IsNullOrEmpty(m_assembleOrigBottom)) m_assembleOrigBottom = Str.Clean(TextUtils.TransformCardText(halves[1]));
+                        }
+                    }
+                }
+                catch { }
+            }
 
-            var cards = ChoiceCardMgr.Get() == null ? null : ChoiceCardMgr.Get().GetFriendlyCards();
+            var cachedState = Ref.Get(manager, "m_cachedChoiceState");
+            var cards = (cachedState == null ? null : Ref.Get<List<Card>>(cachedState, "m_cards"))
+                ?? (ChoiceCardMgr.Get() == null ? null : ChoiceCardMgr.Get().GetFriendlyCards());
             if (choices != null && cards != null)
             {
-                for (int i = 0; i < choices.Length && i * 2 < cards.Count; i++)
+                for (int i = 0; i < choices.Length && i * 2 + 1 < cards.Count; i++)
                 {
                     var choice = choices[i];
                     if (choice == null) continue;
-                    var topButton = Ref.Get<UIBButton>(choice, "m_choiceFirstHalfButton");
-                    var bottomButton = Ref.Get<UIBButton>(choice, "m_choiceSecondHalfButton");
-                    var firstHalf = cards[i * 2].GetEntity();
-                    m_assembleChoices.Add(new AssemblePartChoice
-                    {
-                        Name = firstHalf == null ? "" : Str.Clean(firstHalf.GetName()),
-                        Top = ReadAssembleText(Ref.Get<UberText>(choice, "m_choiceFirstHalfText")),
-                        Bottom = ReadAssembleText(Ref.Get<UberText>(choice, "m_choiceSecondHalfText")),
-                        TopButton = topButton,
-                        BottomButton = bottomButton
-                    });
+                    var firstHalf = cards[i * 2] == null ? null : cards[i * 2].GetEntity();
+                    var secondHalf = cards[i * 2 + 1] == null ? null : cards[i * 2 + 1].GetEntity();
+                    var cardName = firstHalf != null ? Str.Clean(firstHalf.GetName()) : (secondHalf != null ? Str.Clean(secondHalf.GetName()) : "");
+
+                    var topText = ReadAssemblePartText(Ref.Get<UberText>(choice, "m_choiceFirstHalfText"), firstHalf);
+                    var topBtn = Ref.Get<UIBButton>(choice, "m_choiceFirstHalfButton");
+                    if (firstHalf != null && topBtn != null)
+                        m_assembleChoices.Add(new AssemblePartChoice { CardName = cardName, IsTop = true, PartText = topText, Button = topBtn, Entity = firstHalf });
+
+                    var bottomText = ReadAssemblePartText(Ref.Get<UberText>(choice, "m_choiceSecondHalfText"), secondHalf);
+                    var bottomBtn = Ref.Get<UIBButton>(choice, "m_choiceSecondHalfButton");
+                    if (secondHalf != null && bottomBtn != null)
+                        m_assembleChoices.Add(new AssemblePartChoice { CardName = cardName, IsTop = false, PartText = bottomText, Button = bottomBtn, Entity = secondHalf });
                 }
             }
-            Log.Info("match: Assemble shown with " + m_assembleChoices.Count + " part choices");
-            Say(Speech.S("ACCESSIBILITY_GAMEPLAY_QUERY_ASSEMBLE", AssembleTargetText()));
+            Log.Info("match: Assemble shown for " + m_assembleTargetName + " with " + m_assembleChoices.Count + " replacement halves");
+            var targetSummary = Str.Join(m_assembleTargetHeader,
+                string.IsNullOrEmpty(m_assembleOrigTop) ? null : "Top half: " + m_assembleOrigTop,
+                string.IsNullOrEmpty(m_assembleOrigBottom) ? null : "Bottom half: " + m_assembleOrigBottom);
+            Say(Speech.S("ACCESSIBILITY_GAMEPLAY_QUERY_ASSEMBLE", targetSummary));
             ReadAssembleChoice();
+        }
+
+        static string DescribeAssembleTarget(Entity target)
+        {
+            if (target == null) return "";
+            var parts = new List<string> { Str.Clean(target.GetName()) };
+            if (!target.HasTag(GAME_TAG.HIDE_COST)) parts.Add(Speech.S(K.READ_CARD_COST, target.GetCost()));
+            if (!target.HasTag(GAME_TAG.HIDE_STATS))
+            {
+                if (target.IsMinion()) parts.Add(Speech.S(K.READ_CARD_ATK_HEALTH, target.GetATK(), target.GetHealth()));
+                else if (target.IsWeapon()) parts.Add(Speech.S(K.READ_CARD_ATK_DURABILITY, target.GetATK(), target.GetHealth()));
+                else if (target.IsLocation()) parts.Add(Speech.S(K.READ_CARD_DURABILITY, target.GetHealth()));
+            }
+            return Str.Join(parts.ToArray());
         }
 
         static string ReadAssembleText(UberText text)
@@ -383,9 +456,53 @@ namespace HSAEnhanced
             return text == null ? "" : Str.Clean(Ui.ShownText(text.Text));
         }
 
-        string AssembleTargetText()
+        static string ReadAssemblePartText(UberText text, Entity entity)
         {
-            return Str.Join(m_assembleTop, m_assembleBottom);
+            var s = ReadAssembleText(text);
+            if (!string.IsNullOrEmpty(s)) return s;
+            if (entity == null) return "";
+            try { return Str.Clean(entity.GetCardTextInHand(true)); } catch { return ""; }
+        }
+
+        Entity CurrentAssembleSelection()
+        {
+            var manager = ActiveAssembleManager();
+            return manager == null ? null : Ref.Get<Entity>(manager, "m_currentAssembleChoice");
+        }
+
+        AssemblePartChoice SelectedAssembleOption()
+        {
+            var sel = CurrentAssembleSelection();
+            if (sel == null) return null;
+            for (int i = 0; i < m_assembleChoices.Count; i++)
+                if (m_assembleChoices[i].Entity == sel) return m_assembleChoices[i];
+            return null;
+        }
+
+        string AssemblePreviewText(AssemblePartChoice option)
+        {
+            string top = option != null && option.IsTop ? option.PartText : m_assembleOrigTop;
+            string bottom = option != null && !option.IsTop ? option.PartText : m_assembleOrigBottom;
+            return Str.Join(top, bottom);
+        }
+
+        List<string> AssembleChoiceLines(AssemblePartChoice item, int index)
+        {
+            bool selected = item.Entity != null && CurrentAssembleSelection() == item.Entity;
+            string halfLabel = item.IsTop ? "Replace top half" : "Replace bottom half";
+            string fromCard = string.IsNullOrEmpty(item.CardName) ? null : "from " + item.CardName;
+            string headline = Str.Join(halfLabel + ": " + item.PartText, fromCard, selected ? "selected" : null);
+            var lines = new List<string>
+            {
+                Speech.S(K.MENU_OPTION_FORMAT, headline, index + 1, m_assembleChoices.Count),
+                "Resulting card: " + Str.Join(m_assembleTargetName, AssemblePreviewText(item)),
+                "Replaces: " + (item.IsTop ? m_assembleOrigTop : m_assembleOrigBottom),
+                "Keeps: " + (item.IsTop ? m_assembleOrigBottom : m_assembleOrigTop),
+                "Original card: " + Str.Join(m_assembleTargetHeader,
+                    string.IsNullOrEmpty(m_assembleOrigTop) ? null : "Top half: " + m_assembleOrigTop,
+                    string.IsNullOrEmpty(m_assembleOrigBottom) ? null : "Bottom half: " + m_assembleOrigBottom),
+            };
+            return lines;
         }
 
         void ReadAssembleChoice()
@@ -397,96 +514,115 @@ namespace HSAEnhanced
             }
             m_assembleAt = Math.Max(0, Math.Min(m_assembleAt, m_assembleChoices.Count - 1));
             m_assembleLine = 0;
-            var item = m_assembleChoices[m_assembleAt];
-            Say(Speech.S(K.MENU_OPTION_FORMAT, item.Name, m_assembleAt + 1, m_assembleChoices.Count));
+            Say(AssembleChoiceLines(m_assembleChoices[m_assembleAt], m_assembleAt)[0]);
+        }
+
+        void SayAssembleTargetSummary()
+        {
+            var manager = ActiveAssembleManager();
+            var selected = SelectedAssembleOption();
+            string timer = null;
+            if (manager != null)
+            {
+                int secs = (int)manager.ComputeCountdownRemainingSec();
+                if (secs > 0 && secs <= (int)AssembleUIManager.m_countdownMaxTime) timer = secs + " seconds left";
+            }
+            if (selected != null)
+            {
+                Say(Str.Join("Selected result: " + m_assembleTargetHeader, AssemblePreviewText(selected), "Press " + Keys.Enter.Name + " to confirm", timer));
+                return;
+            }
+            Say(Str.Join("Target card: " + m_assembleTargetHeader,
+                string.IsNullOrEmpty(m_assembleOrigTop) ? null : "Top half: " + m_assembleOrigTop,
+                string.IsNullOrEmpty(m_assembleOrigBottom) ? null : "Bottom half: " + m_assembleOrigBottom,
+                "No replacement selected yet", timer));
+        }
+
+        void SelectAssembleOption(int index)
+        {
+            if (index < 0 || index >= m_assembleChoices.Count) return;
+            var item = m_assembleChoices[index];
+            if (item.Button == null || !item.Button.isActiveAndEnabled) { Say("That card part is unavailable"); return; }
+            m_assembleAt = index;
+            m_assembleLine = 0;
+            if (CurrentAssembleSelection() != item.Entity)
+            {
+                Core.Click.Peg(item.Button);
+                Log.Info("match: Assemble selected " + (item.IsTop ? "top" : "bottom") + " half from " + item.CardName);
+            }
+            Say(Str.Join("Selected", "Resulting card: " + Str.Join(m_assembleTargetName, AssemblePreviewText(item)), "Press " + Keys.Enter.Name + " again to confirm"));
         }
 
         bool AssembleKeys()
         {
-            if (m_assembleViewingTarget)
+            var manager = ActiveAssembleManager();
+            if (Keys.Tab.Pressed)
             {
-                if (Keys.Back.Pressed)
-                {
-                    m_assembleViewingTarget = false;
-                    ReadAssembleChoice();
-                    return true;
-                }
-                if (Keys.Down.Pressed) { m_assembleTargetLine = Math.Min(2, m_assembleTargetLine + 1); Say(AssembleTargetLine(m_assembleTargetLine)); return true; }
-                if (Keys.Up.Pressed) { m_assembleTargetLine = Math.Max(0, m_assembleTargetLine - 1); Say(AssembleTargetLine(m_assembleTargetLine)); return true; }
-                if (Keys.ShiftUp.Pressed) { Say(AssembleTargetLine(m_assembleTargetLine)); return true; }
+                var hideBtn = manager == null ? null : Ref.Get<UIBButton>(manager, "m_hideAssembleChoiceButton");
+                if (hideBtn != null && hideBtn.gameObject.activeInHierarchy) { Core.Click.Peg(hideBtn); return true; }
             }
-            else
+            if (Bind.ASSEMBLE_VIEW_TARGET.Pressed) { SayAssembleTargetSummary(); return true; }
+            if (Bind.READ_TOOLTIP.Pressed)
             {
-                if (Bind.ASSEMBLE_VIEW_TARGET.Pressed)
-                {
-                    m_assembleViewingTarget = true;
-                    m_assembleTargetLine = 0;
-                    Say(AssembleTargetLine(m_assembleTargetLine));
-                    return true;
-                }
-                if (m_assembleChoices.Count > 0 && Bind.ASSEMBLE_SELECT_TOP.Pressed) { SelectAssemblePart(true); return true; }
-                if (m_assembleChoices.Count > 0 && Bind.ASSEMBLE_SELECT_BOTTOM.Pressed) { SelectAssemblePart(false); return true; }
+                var e = m_assembleAt >= 0 && m_assembleAt < m_assembleChoices.Count ? m_assembleChoices[m_assembleAt].Entity : m_assembleTarget;
+                if (e != null) CombatCards.SayKeywords(e);
+                return true;
+            }
+            if (m_assembleChoices.Count > 0)
+            {
                 if (Keys.Right.Pressed) { if (m_assembleAt + 1 < m_assembleChoices.Count) { m_assembleAt++; ReadAssembleChoice(); } return true; }
                 if (Keys.Left.Pressed) { if (m_assembleAt > 0) { m_assembleAt--; ReadAssembleChoice(); } return true; }
                 if (Keys.Home.Pressed) { m_assembleAt = 0; ReadAssembleChoice(); return true; }
                 if (Keys.End.Pressed) { m_assembleAt = m_assembleChoices.Count - 1; ReadAssembleChoice(); return true; }
-                if (m_assembleChoices.Count > 0 && Keys.Down.Pressed)
+                var num = Keys.Number();
+                if (num.HasValue && num.Value >= 1 && num.Value <= m_assembleChoices.Count)
                 {
-                    m_assembleLine = Math.Min(2, m_assembleLine + 1);
-                    Say(AssembleChoiceLine(m_assembleChoices[m_assembleAt], m_assembleLine));
+                    m_assembleAt = num.Value - 1;
+                    ReadAssembleChoice();
                     return true;
                 }
-                if (m_assembleChoices.Count > 0 && Keys.Up.Pressed)
+                if (Bind.ASSEMBLE_SELECT_TOP.Pressed || Bind.ASSEMBLE_SELECT_BOTTOM.Pressed)
                 {
-                    m_assembleLine = Math.Max(0, m_assembleLine - 1);
-                    Say(AssembleChoiceLine(m_assembleChoices[m_assembleAt], m_assembleLine));
+                    bool wantTop = Bind.ASSEMBLE_SELECT_TOP.Pressed;
+                    int targetIdx = m_assembleAt;
+                    if (m_assembleChoices[targetIdx].IsTop != wantTop)
+                    {
+                        // jump to the matching half of the same source card
+                        var cardName = m_assembleChoices[targetIdx].CardName;
+                        for (int i = 0; i < m_assembleChoices.Count; i++)
+                            if (m_assembleChoices[i].CardName == cardName && m_assembleChoices[i].IsTop == wantTop) { targetIdx = i; break; }
+                    }
+                    SelectAssembleOption(targetIdx);
                     return true;
                 }
-                if (m_assembleChoices.Count > 0 && Keys.ShiftUp.Pressed)
-                {
-                    Say(AssembleChoiceLine(m_assembleChoices[m_assembleAt], m_assembleLine));
-                    return true;
-                }
-            }
+                var lines = AssembleChoiceLines(m_assembleChoices[m_assembleAt], m_assembleAt);
+                if (m_assembleLine >= lines.Count) m_assembleLine = lines.Count - 1;
+                if (Keys.Down.Pressed) { if (m_assembleLine + 1 < lines.Count) Say(lines[++m_assembleLine]); return true; }
+                if (Keys.Up.Pressed) { if (m_assembleLine > 0) Say(lines[--m_assembleLine]); return true; }
+                if (Keys.ShiftUp.Pressed) { Say(lines[m_assembleLine]); return true; }
+                if (Keys.ShiftDown.Pressed) { for (int i = m_assembleLine; i < lines.Count; i++) Say(lines[i]); m_assembleLine = lines.Count - 1; return true; }
 
-            if (Keys.Enter.Pressed)
-            {
-                var manager = AssembleUIManager.Get();
-                var selected = manager == null ? null : Ref.Get<Entity>(manager, "m_currentAssembleChoice");
-                if (selected == null) { Say(Speech.S("ACCESSIBILITY_GAMEPLAY_ASSEMBLE_NO_SELECTION")); return true; }
-                var confirm = manager == null ? null : Ref.Get<UIBButton>(manager, "m_confirmAssembleChoiceButton");
-                if (confirm != null && confirm.isActiveAndEnabled) Core.Click.Peg(confirm);
-                else Say("The assembly cannot be confirmed right now");
-                return true;
+                if (Keys.Enter.Pressed)
+                {
+                    var item = m_assembleChoices[m_assembleAt];
+                    var selected = CurrentAssembleSelection();
+                    if (selected != item.Entity)
+                    {
+                        SelectAssembleOption(m_assembleAt);
+                        return true;
+                    }
+                    var confirm = manager == null ? null : Ref.Get<UIBButton>(manager, "m_confirmAssembleChoiceButton");
+                    if (confirm != null && confirm.isActiveAndEnabled)
+                    {
+                        Log.Info("match: Assemble confirmed " + (item.IsTop ? "top" : "bottom") + " half from " + item.CardName);
+                        Core.Click.Peg(confirm);
+                    }
+                    else Say("The assembly cannot be confirmed right now");
+                    return true;
+                }
             }
+            if (Combat.StatusKeys(this)) return true;
             return true;
-        }
-
-        string AssembleChoiceLine(AssemblePartChoice item, int line)
-        {
-            if (line == 1) return item.Top;
-            if (line == 2) return item.Bottom;
-            return Speech.S(K.MENU_OPTION_FORMAT, item.Name, m_assembleAt + 1, m_assembleChoices.Count);
-        }
-
-        string AssembleTargetLine(int line)
-        {
-            if (line == 1) return "Top half: " + m_assembleTop;
-            if (line == 2) return "Bottom half: " + m_assembleBottom;
-            return Str.Join(m_assembleTargetName, AssembleTargetText());
-        }
-
-        void SelectAssemblePart(bool top)
-        {
-            if (m_assembleAt < 0 || m_assembleAt >= m_assembleChoices.Count) return;
-            var item = m_assembleChoices[m_assembleAt];
-            var button = top ? item.TopButton : item.BottomButton;
-            if (button == null || !button.isActiveAndEnabled) { Say("That card part is unavailable"); return; }
-            Core.Click.Peg(button);
-            if (top) m_assembleTop = item.Top;
-            else m_assembleBottom = item.Bottom;
-            Log.Info("match: Assemble selected " + (top ? "top" : "bottom") + " half from " + item.Name);
-            Say(AssembleTargetText());
         }
         #endregion
 
@@ -863,6 +999,14 @@ namespace HSAEnhanced
             Say(Speech.S(key));
         }
 
+        // the opponent's turn, or yours already ended (the button waits for the opponent)
+        static bool OpponentsTurn(GameState gs)
+        {
+            if (!gs.IsFriendlySidePlayerTurn()) return true;
+            var button = EndTurnButton.Get();
+            try { return button != null && button.IsInWaitingState(); } catch { return false; }
+        }
+
         void EndTurn()
         {
             m_confirmEndTurn = false;
@@ -910,6 +1054,36 @@ namespace HSAEnhanced
             catch (Exception ex) { Log.Error(ex); }
         }
 
+        // when attacking the enemy hero is blocked (e.g. Taunt or Stealth), play the game's
+        // own PlayError so the hero speaks its voice line and the error text is announced
+        bool DisplayFaceTargetError(Entity only)
+        {
+            try
+            {
+                var gs = GS;
+                var hero = EnemyHero;
+                var packet = gs == null ? null : gs.GetOptionsPacket();
+                if (hero == null || packet == null || packet.List == null) return false;
+                int heroId = hero.GetEntityId();
+                foreach (var o in packet.List)
+                {
+                    if (o == null || o.Type != Network.Options.Option.OptionType.POWER || o.Main == null) continue;
+                    var e = gs.GetEntity(o.Main.ID);
+                    if (e == null || !e.IsMinion() || !e.IsControlledByFriendlySidePlayer() || e.GetZone() != TAG_ZONE.PLAY) continue;
+                    if (only != null && e != only) continue;
+                    if (o.Main.PlayErrorInfo == null || !o.Main.PlayErrorInfo.IsValid()) continue;
+                    var err = o.Main.GetErrorForTarget(heroId);
+                    if (err != PlayErrors.ErrorType.NONE && err != PlayErrors.ErrorType.INVALID)
+                    {
+                        PlayErrors.DisplayPlayError(err, o.Main.GetErrorParamForTarget(heroId), e, hero);
+                        return true;
+                    }
+                }
+            }
+            catch (Exception ex) { Log.Error(ex); }
+            return false;
+        }
+
         void MinionToFace(Card card)
         {
             if (card == null) return;
@@ -918,7 +1092,11 @@ namespace HSAEnhanced
             if (!e.IsMinion()) { Say(Speech.S(K.GAMEPLAY_SEND_TO_FACE_NOT_MINION)); return; }
             var problem = FaceProblem();
             if (problem != null) { Say(problem); return; }
-            if (!FaceAttackers().Contains(e)) { Say(Speech.S(K.GAMEPLAY_SEND_TO_FACE_NOT_VALID_ATTACKER)); return; }
+            if (!FaceAttackers().Contains(e))
+            {
+                if (!DisplayFaceTargetError(e)) Say(Speech.S(K.GAMEPLAY_SEND_TO_FACE_NOT_VALID_ATTACKER));
+                return;
+            }
             Jobs.Run(Attack(new List<Entity> { e }));
         }
 
@@ -928,33 +1106,44 @@ namespace HSAEnhanced
             if (me.GetBattlefieldZone().GetCards().Count == 0) { Say(Speech.S(K.GAMEPLAY_SEND_TO_FACE_NO_MINIONS)); return; }
             var problem = FaceProblem();
             if (problem != null) { Say(problem); return; }
-            if (FaceAttackers().Count == 0) { Say(Speech.S(K.GAMEPLAY_SEND_TO_FACE_HERO_NO_VALID_ATTACKERS)); return; }
+            if (FaceAttackers().Count == 0)
+            {
+                if (!DisplayFaceTargetError(null)) Say(Speech.S(K.GAMEPLAY_SEND_TO_FACE_HERO_NO_VALID_ATTACKERS));
+                return;
+            }
             Jobs.Run(Attack(null));
         }
+
+        bool m_attackingFace;      // Shift+F / Ctrl+F at work: suppress "Choose a target" between clicks
 
         // each attacker (null: every one the game allows, asked again after each attack) at the enemy hero
         IEnumerator Attack(List<Entity> only)
         {
-            for (int guard = 0; guard < 10; guard++)
+            m_attackingFace = true;
+            try
             {
-                var gs = GS;
-                if (gs == null || !gs.IsFriendlySidePlayerTurn() || gs.IsGameOver()) yield break;
-                // wait until the game takes input again (the last attack is done)
-                float until = Time.unscaledTime + 6f;
-                while (Time.unscaledTime < until && !(gs.IsInMainOptionMode() && InputManager.Get().PermitDecisionMakingInput())) yield return null;
-                var list = FaceAttackers();
-                if (only != null) list = list.FindAll(only.Contains);
-                if (list.Count == 0) yield break;
-                var attacker = list[0];
-                var hero = EnemyHero;
-                Log.Info("match: " + attacker.GetName() + " attacks the hero");
-                AttackCry(attacker.GetCard());
-                if (!InputManager.Get().DoNetworkResponse(attacker)) yield break;
-                yield return null;
-                if (GS.IsInTargetMode()) InputManager.Get().DoNetworkResponse(hero);
-                if (only != null) only.Remove(attacker);
-                yield return new WaitForSecondsRealtime(0.5f);
+                for (int guard = 0; guard < 10; guard++)
+                {
+                    var gs = GS;
+                    if (gs == null || !gs.IsFriendlySidePlayerTurn() || gs.IsGameOver()) yield break;
+                    // wait until the game takes input again (the last attack is done)
+                    float until = Time.unscaledTime + 6f;
+                    while (Time.unscaledTime < until && !(gs.IsInMainOptionMode() && InputManager.Get().PermitDecisionMakingInput())) yield return null;
+                    var list = FaceAttackers();
+                    if (only != null) list = list.FindAll(only.Contains);
+                    if (list.Count == 0) yield break;
+                    var attacker = list[0];
+                    var hero = EnemyHero;
+                    Log.Info("match: " + attacker.GetName() + " attacks the hero");
+                    AttackCry(attacker.GetCard());
+                    if (!InputManager.Get().DoNetworkResponse(attacker)) yield break;
+                    yield return null;
+                    if (GS.IsInTargetMode()) InputManager.Get().DoNetworkResponse(hero);
+                    if (only != null) only.Remove(attacker);
+                    yield return new WaitForSecondsRealtime(0.5f);
+                }
             }
+            finally { m_attackingFace = false; }
         }
 
         void DeckAction(Card card)
@@ -1012,6 +1201,7 @@ namespace HSAEnhanced
         void Build(EmoteHandler handler)
         {
             var menu = new Core.Menu(this, "", Close);
+            menu.SpaceSelects = true;
             var options = Ref.Get<System.Collections.Generic.List<EmoteOption>>(handler, "m_availableEmotes");
             if (options != null)
                 foreach (var o in options)
@@ -1034,6 +1224,70 @@ namespace HSAEnhanced
         void Close()
         {
             var handler = EmoteHandler.Get();
+            if (handler != null && handler.AreEmotesActive()) handler.HideEmotes();
+            Core.Focus.Pop(this);
+            if (s_open == this) s_open = null;
+        }
+
+        internal override bool HandleKey() { return m_menu != null && m_menu.HandleKey(); }
+
+        internal override string Help() { return m_menu == null ? "" : m_menu.Help(); }
+
+        internal override void Read() { if (m_menu != null) m_menu.StartReading(); }
+    }
+
+    // Space on the enemy hero: the game's squelch option (Squelch / Unsquelch) as a one-option menu
+    class EnemyEmoteUI : Core.Screen
+    {
+        static EnemyEmoteUI s_open;
+        Core.Menu m_menu;
+
+        internal static bool IsOpen { get { return s_open != null; } }
+
+        internal override bool Alive
+        {
+            get
+            {
+                var h = EnemyEmoteHandler.Get();
+                bool alive = h != null && h.AreEmotesActive();
+                if (!alive && s_open == this) s_open = null;
+                return alive;
+            }
+        }
+
+        internal static void Open()
+        {
+            var handler = EnemyEmoteHandler.Get();
+            if (handler == null || GameState.Get() == null) { Core.Speech.Say(Str.Unavailable); return; }
+            handler.ShowEmotes();
+            if (!handler.AreEmotesActive()) { Core.Speech.Say(Str.Unavailable); return; }
+            if (s_open != null) Core.Focus.Pop(s_open);
+            s_open = new EnemyEmoteUI();
+            s_open.Build(handler);
+            Core.Focus.Push(s_open);
+            s_open.Read();
+        }
+
+        void Build(EnemyEmoteHandler handler)
+        {
+            var menu = new Core.Menu(this, "", Close);
+            menu.SpaceSelects = true;
+            var emote = Ref.Get(handler, "m_emote1");
+            var text = emote == null ? null : Ref.Get(emote, "m_SquelchEmoteText") as UberText;
+            var label = text == null ? null : Str.Clean(Ui.ShownText(text.Text));
+            if (string.IsNullOrEmpty(label)) label = Str.Word("GAMEPLAY_EMOTE_SQUELCH");
+            menu.AddOption(label, () =>
+            {
+                Log.Info("match: squelch");
+                if (emote != null) Ref.Invoke(handler, "DoSquelchClick", emote);
+                Close();
+            });
+            m_menu = menu;
+        }
+
+        void Close()
+        {
+            var handler = EnemyEmoteHandler.Get();
             if (handler != null && handler.AreEmotesActive()) handler.HideEmotes();
             Core.Focus.Pop(this);
             if (s_open == this) s_open = null;

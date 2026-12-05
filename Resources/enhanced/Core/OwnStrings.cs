@@ -15,15 +15,11 @@ namespace HSAEnhanced.Core
             { "ACCESSIBILITY_INPUT_COMMAND_WITH_CTRL_FORMAT", "Control {0}" },
             { "ACCESSIBILITY_INPUT_COMMAND_WITH_MODIFIER_FORMAT", "Shift {0}" },
             { "ACCESSIBILITY_INPUT_KEY_OVERRIDE_Return", "Enter" },
-            { "ACCESSIBILITY_INPUT_KEY_OVERRIDE_LeftBracket", "Left bracket" },
-            { "ACCESSIBILITY_INPUT_KEY_OVERRIDE_RightBracket", "Right bracket" },
-            { "ACCESSIBILITY_INPUT_KEY_OVERRIDE_Semicolon", "Semicolon" },
             { "ACCESSIBILITY_LIST_NO_ITEMS", "Empty" },
             { "ACCESSIBILITY_MENU_OPTION_FORMAT", "{0}, {1} of {2}" },
-            { "HSA_ENHANCED_ASSEMBLE_PARTS_HELP", "{0} and {1} move between cards. {2} and {3} read the selected card. {4} selects its top part; {5} selects its bottom part. {6} reads the assembled target. {7} confirms it." },
-            { "HSA_ENHANCED_ASSEMBLE_TARGET_HELP", "{0} and {1} read the assembled target. {2} returns to the card parts. {3} confirms the assembly." },
-            { "ACCESSIBILITY_GAMEPLAY_QUERY_ASSEMBLE", "Assemble a card. Current target: {0}" },
-            { "ACCESSIBILITY_GAMEPLAY_ASSEMBLE_NO_SELECTION", "Select a card part before confirming" },
+            { "HSA_ENHANCED_ASSEMBLE_PARTS_HELP", "{0} and {1} move between the 4 replacement halves. {2} and {3} preview the resulting card. {4} selects a replacement, and {4} again confirms it. {5} hides or shows the assembly. {6} reads the target card." },
+            { "ACCESSIBILITY_GAMEPLAY_QUERY_ASSEMBLE", "Assemble {0}" },
+            { "ACCESSIBILITY_GAMEPLAY_ASSEMBLE_NO_SELECTION", "Select a replacement half before confirming" },
             { "ACCESSIBILITY_MENU_HELP_NO_BACK_BUTTON", "Up and down arrows move through the list. {0} chooses" },
             { "ACCESSIBILITY_MENU_HELP_WITH_BACK_BUTTON", "Up and down arrows move through the list. {0} chooses, {1} returns" },
             { "ACCESSIBILITY_PRESS_KEY_TO_GO_BACK", "{0} returns" },
@@ -76,38 +72,86 @@ namespace HSAEnhanced.Core
             catch (System.Exception e) { Log.Error(e); }
         }
 
-        // texts only this mod uses (no table has them): English and Polish
-        static readonly Dictionary<string, string[]> Ours = new Dictionary<string, string[]>
+        // texts only this mod uses (no table of the game or of Hearthstone Access has them), in every
+        // language the game offers; by language code (zhTW its own), English for any other
+        static Dictionary<string, string> L(params string[] pairs)
         {
-            { "HSA_ENHANCED_ADVENTURE_BOOK_HELP", new[] {
-                "Up and down arrows move through the list, {0} chooses. {1} and {2} turn the book's pages. {3} goes back to the chapters.",
-                "Strzałki w górę i w dół poruszają po liście, {0} wybiera. {1} i {2} przewracają strony księgi. {3} wraca do spisu rozdziałów." } },
-            { "HSA_ENHANCED_ADVENTURE_CHAPTERS", new[] { "Chapters", "Rozdziały" } },
-            { "HSA_ENHANCED_ADVENTURE_NO_MORE_PAGES", new[] { "No more pages", "Nie ma więcej stron" } },
-            { "HSA_ENHANCED_N_OF_M", new[] { "{0} of {1}", "{0} z {1}" } },
-            { "HSA_ENHANCED_PROFILE_BEST", new[] { "Best: {0}", "Najlepszy wynik: {0}" } },
-            { "HSA_ENHANCED_FUNNY_MUSTACHE", new[] { "Has a funny mustache", "Ma śmieszne wąsy" } },
-            { "HSA_ENHANCED_REPORT_PROMPT", new[] { "Report a problem. Type what went wrong and press Enter, or Escape to cancel. Your game logs and BattleTag go to the mod's author.", "Zgłoś problem. Napisz, co poszło nie tak, i naciśnij Enter, albo Escape, aby anulować. Logi gry i twój BattleTag trafią do autora moda." } },
-            { "HSA_ENHANCED_REPORT_SENDING", new[] { "Sending the report", "Wysyłanie zgłoszenia" } },
-            { "HSA_ENHANCED_REPORT_SENT", new[] { "Report sent. Thank you!", "Zgłoszenie wysłane. Dziękujemy!" } },
-            { "HSA_ENHANCED_REPORT_FAILED", new[] { "The report could not be sent: {0}", "Nie udało się wysłać zgłoszenia: {0}" } },
-            { "HSA_ENHANCED_REPORT_CANCELLED", new[] { "Report cancelled", "Zgłoszenie anulowane" } },
-            { "HSA_ENHANCED_REPORT_BUSY", new[] { "A report is already being sent", "Zgłoszenie jest już wysyłane" } },
-            { "HSA_ENHANCED_RANDOM_CARD", new[] { "Random {0} card", "Losowa karta: {0}" } },
-            { "HSA_ENHANCED_SHOP_QUANTITY", new[] { "Quantity: {0}", "Ilość: {0}" } },
-            { "HSA_ENHANCED_SHOP_QUANTITY_PROMPT", new[] {
-                "Quantity, from {0} to {1}. Type a number, Enter confirms, Escape cancels",
-                "Ilość, od {0} do {1}. Wpisz liczbę, Enter zatwierdza, Escape anuluje" } },
-            { "HSA_ENHANCED_SHOP_QUANTITY_ERROR", new[] { "Type a number from {0} to {1}", "Wpisz liczbę od {0} do {1}" } },
+            var d = new Dictionary<string, string>();
+            for (int i = 0; i + 1 < pairs.Length; i += 2) d[pairs[i]] = pairs[i + 1];
+            return d;
+        }
+
+        static readonly Dictionary<string, Dictionary<string, string>> Ours = new Dictionary<string, Dictionary<string, string>>
+        {
+            { "ACCESSIBILITY_INPUT_KEY_OVERRIDE_LeftBracket", L(
+                "en", "Left bracket", "pl", "Lewy nawias kwadratowy", "de", "Eckige Klammer links", "es", "Corchete izquierdo",
+                "fr", "Crochet gauche", "it", "Parentesi quadra sinistra", "pt", "Colchete esquerdo", "ru", "Левая квадратная скобка",
+                "ja", "左角かっこ", "ko", "왼쪽 대괄호", "zh", "左方括号", "zhTW", "左方括號", "th", "วงเล็บเหลี่ยมซ้าย") },
+            { "ACCESSIBILITY_INPUT_KEY_OVERRIDE_RightBracket", L(
+                "en", "Right bracket", "pl", "Prawy nawias kwadratowy", "de", "Eckige Klammer rechts", "es", "Corchete derecho",
+                "fr", "Crochet droit", "it", "Parentesi quadra destra", "pt", "Colchete direito", "ru", "Правая квадратная скобка",
+                "ja", "右角かっこ", "ko", "오른쪽 대괄호", "zh", "右方括号", "zhTW", "右方括號", "th", "วงเล็บเหลี่ยมขวา") },
+            { "ACCESSIBILITY_INPUT_KEY_OVERRIDE_Semicolon", L(
+                "en", "Semicolon", "pl", "Średnik", "de", "Semikolon", "es", "Punto y coma", "fr", "Point-virgule",
+                "it", "Punto e virgola", "pt", "Ponto e vírgula", "ru", "Точка с запятой", "ja", "セミコロン",
+                "ko", "세미콜론", "zh", "分号", "zhTW", "分號", "th", "อัฒภาค") },
+            { "HSA_ENHANCED_ADVENTURE_BOOK_HELP", L(
+                "en", "Up and down arrows move through the list, {0} chooses. {1} and {2} turn the book's pages. {3} goes back to the chapters.",
+                "pl", "Strzałki w górę i w dół poruszają po liście, {0} wybiera. {1} i {2} przewracają strony księgi. {3} wraca do spisu rozdziałów.",
+                "de", "Die Pfeiltasten nach oben und unten bewegen durch die Liste, {0} wählt aus. {1} und {2} blättern die Seiten des Buches um. {3} kehrt zu den Kapiteln zurück.",
+                "es", "Las flechas arriba y abajo recorren la lista, {0} elige. {1} y {2} pasan las páginas del libro. {3} vuelve a los capítulos.",
+                "fr", "Les flèches haut et bas parcourent la liste, {0} choisit. {1} et {2} tournent les pages du livre. {3} revient aux chapitres.",
+                "it", "Le frecce su e giù scorrono l'elenco, {0} sceglie. {1} e {2} girano le pagine del libro. {3} torna ai capitoli.",
+                "pt", "As setas para cima e para baixo percorrem a lista, {0} escolhe. {1} e {2} viram as páginas do livro. {3} volta aos capítulos.",
+                "ru", "Стрелки вверх и вниз перемещают по списку, {0} выбирает. {1} и {2} листают страницы книги. {3} возвращает к главам.",
+                "ja", "上下の矢印キーでリストを移動し、{0}で選択します。{1}と{2}で本のページをめくります。{3}で章の一覧に戻ります。",
+                "ko", "위아래 화살표로 목록을 이동하고 {0}(으)로 선택합니다. {1}와 {2}(으)로 책장을 넘깁니다. {3}(으)로 장 목록으로 돌아갑니다.",
+                "zh", "上下方向键浏览列表，{0}选择。{1}和{2}翻动书页。{3}返回章节列表。",
+                "zhTW", "上下方向鍵瀏覽清單，{0}選擇。{1}和{2}翻動書頁。{3}返回章節清單。",
+                "th", "ลูกศรขึ้นและลงเลื่อนไปในรายการ {0} เลือก {1} และ {2} พลิกหน้าหนังสือ {3} กลับไปยังรายการบท") },
+            { "HSA_ENHANCED_ADVENTURE_CHAPTERS", L(
+                "en", "Chapters", "pl", "Rozdziały", "de", "Kapitel", "es", "Capítulos", "fr", "Chapitres", "it", "Capitoli",
+                "pt", "Capítulos", "ru", "Главы", "ja", "章", "ko", "장", "zh", "章节", "zhTW", "章節", "th", "บท") },
+            { "HSA_ENHANCED_ADVENTURE_NO_MORE_PAGES", L(
+                "en", "No more pages", "pl", "Nie ma więcej stron", "de", "Keine weiteren Seiten", "es", "No hay más páginas",
+                "fr", "Plus de pages", "it", "Non ci sono altre pagine", "pt", "Não há mais páginas", "ru", "Больше страниц нет",
+                "ja", "これ以上ページはありません", "ko", "더 이상 페이지가 없습니다", "zh", "没有更多页面", "zhTW", "沒有更多頁面", "th", "ไม่มีหน้าเพิ่มเติม") },
+            { "HSA_ENHANCED_PREVIOUS_PAGE", L(
+                "en", "Previous page", "pl", "Poprzednia strona", "de", "Vorherige Seite", "es", "Página anterior", "fr", "Page précédente",
+                "it", "Pagina precedente", "pt", "Página anterior", "ru", "Предыдущая страница", "ja", "前のページ", "ko", "이전 페이지",
+                "zh", "上一页", "zhTW", "上一頁", "th", "หน้าก่อนหน้า") },
+            { "HSA_ENHANCED_NEXT_PAGE", L(
+                "en", "Next page", "pl", "Następna strona", "de", "Nächste Seite", "es", "Página siguiente", "fr", "Page suivante",
+                "it", "Pagina successiva", "pt", "Próxima página", "ru", "Следующая страница", "ja", "次のページ", "ko", "다음 페이지",
+                "zh", "下一页", "zhTW", "下一頁", "th", "หน้าถัดไป") },
+            { "HSA_ENHANCED_N_OF_M", L("en", "{0} of {1}", "pl", "{0} z {1}") },
+            { "HSA_ENHANCED_PROFILE_BEST", L("en", "Best: {0}", "pl", "Najlepszy wynik: {0}") },
+            { "HSA_ENHANCED_FUNNY_MUSTACHE", L("en", "Has a funny mustache", "pl", "Ma śmieszne wąsy") },
+            { "HSA_ENHANCED_REPORT_PROMPT", L(
+                "en", "Report a problem. Type what went wrong and press Enter, or Escape to cancel. Your game logs and BattleTag go to the mod's author.",
+                "pl", "Zgłoś problem. Napisz, co poszło nie tak, i naciśnij Enter, albo Escape, aby anulować. Logi gry i twój BattleTag trafią do autora moda.") },
+            { "HSA_ENHANCED_REPORT_SENDING", L("en", "Sending the report", "pl", "Wysyłanie zgłoszenia") },
+            { "HSA_ENHANCED_REPORT_SENT", L("en", "Report sent. Thank you!", "pl", "Zgłoszenie wysłane. Dziękujemy!") },
+            { "HSA_ENHANCED_REPORT_FAILED", L("en", "The report could not be sent: {0}", "pl", "Nie udało się wysłać zgłoszenia: {0}") },
+            { "HSA_ENHANCED_REPORT_CANCELLED", L("en", "Report cancelled", "pl", "Zgłoszenie anulowane") },
+            { "HSA_ENHANCED_REPORT_BUSY", L("en", "A report is already being sent", "pl", "Zgłoszenie jest już wysyłane") },
+            { "HSA_ENHANCED_RANDOM_CARD", L("en", "Random {0} card", "pl", "Losowa karta: {0}") },
+            { "HSA_ENHANCED_SHOP_QUANTITY", L(
+                "en", "Quantity: {0}", "pl", "Ilość: {0}", "de", "Menge: {0}", "es", "Cantidad: {0}", "fr", "Quantité : {0}",
+                "it", "Quantità: {0}", "pt", "Quantidade: {0}", "ru", "Количество: {0}", "ja", "数量: {0}", "ko", "수량: {0}",
+                "zh", "数量：{0}", "zhTW", "數量：{0}", "th", "จำนวน: {0}") },
         };
 
         static string OursText(string key)
         {
-            string[] texts;
+            Dictionary<string, string> texts;
             if (!Ours.TryGetValue(key, out texts)) return null;
-            bool polish = false;
-            try { polish = Localization.GetLocale() == Locale.plPL; } catch { }
-            return polish ? texts[1] : texts[0];
+            string code = "en";
+            try { code = Localization.GetLocale().ToString(); } catch { }
+            string text;
+            if (texts.TryGetValue(code, out text)) return text;
+            if (code.Length >= 2 && texts.TryGetValue(code.Substring(0, 2), out text)) return text;
+            return texts["en"];
         }
 
         // null when we have no text for it either
