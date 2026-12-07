@@ -635,8 +635,8 @@ namespace HSAEnhanced
             if (Keys.Enter.Pressed && e != null && e.GetZone() == TAG_ZONE.PLAY && e.IsControlledByFriendlySidePlayer() && e.IsMinion())
             {
                 if (!card.IsInputEnabled() || e.HasTag(GAME_TAG.CANT_MOVE_MINION)) { ui.Say(Str.Join(Name(e), Str.Unavailable)); return true; }
-                PlayErrors.ErrorType err; int? errParam; Entity errEntity;
-                if (FindHoverOption(gs, e, out err, out errParam, out errEntity) < 0) { SayHoverError(ui, err, errParam, errEntity, e); return true; }
+                PlayErrors.ErrorType err; int? errParam; Entity errEntity; Card hoverCard;
+                if (FindHoverOption(gs, e, out err, out errParam, out errEntity, out hoverCard) < 0) { SayHoverError(ui, err, errParam, errEntity, e); return true; }
                 s_ask = Ask.Sell; s_askKey = null; s_askEntity = e;
                 ui.Say(Speech.S(K.BATTLEGROUNDS_GAMEPLAY_QUERY_SELL_MINION, Name(e)));
                 return true;
@@ -650,8 +650,13 @@ namespace HSAEnhanced
                 }
                 else
                 {
-                    PlayErrors.ErrorType err; int? errParam; Entity errEntity;
-                    if (FindHoverOption(gs, e, out err, out errParam, out errEntity) < 0) { SayHoverError(ui, err, errParam, errEntity, e); return true; }
+                    PlayErrors.ErrorType err; int? errParam; Entity errEntity; Card hoverCard;
+                    if (FindHoverOption(gs, e, out err, out errParam, out errEntity, out hoverCard) < 0 && !gs.IsValidOption(e))
+                    {
+                        Log.Info("battlegrounds: cannot buy " + e.GetName() + " (id=" + e.GetEntityId() + ", hovers=" + HoverTargets().Count + ", err=" + err + ")");
+                        SayHoverError(ui, err, errParam, errEntity, e);
+                        return true;
+                    }
                 }
                 s_ask = Ask.Buy; s_askKey = null; s_askEntity = e;
                 ui.Say(Speech.S(K.BATTLEGROUNDS_GAMEPLAY_QUERY_BUY_MINION, Name(e)));
@@ -764,9 +769,21 @@ namespace HSAEnhanced
         {
             var list = new List<Card>();
             var zm = ZoneMgr.Get();
-            if (zm == null) return list;
-            foreach (var z in zm.FindZonesOfType<ZoneMoveMinionHoverTarget>(Player.Side.FRIENDLY))
-                if (z != null) list.AddRange(z.GetCards());
+            if (zm != null)
+            {
+                foreach (var z in zm.FindZonesOfType<ZoneMoveMinionHoverTarget>(Player.Side.FRIENDLY))
+                    if (z != null) list.AddRange(z.GetCards());
+            }
+            if (list.Count == 0)
+            {
+                foreach (var h in UnityEngine.Object.FindObjectsByType<MoveMinionHoverTarget>(FindObjectsSortMode.None))
+                {
+                    if (h == null) continue;
+                    var actor = h.GetComponent<Actor>() ?? h.GetComponentInParent<Actor>();
+                    var card = actor == null ? null : actor.GetCard();
+                    if (card != null && !list.Contains(card)) list.Add(card);
+                }
+            }
             return list;
         }
 
@@ -776,15 +793,16 @@ namespace HSAEnhanced
             if (e.GetZone() != TAG_ZONE.PLAY || e.IsHero() || e.HasTag(GAME_TAG.CANT_MOVE_MINION)) return false;
             var card = e.GetCard();
             if (card != null && !card.IsInputEnabled()) return false;
-            PlayErrors.ErrorType err; int? errParam; Entity errEntity;
-            return FindHoverOption(gs, e, out err, out errParam, out errEntity) >= 0;
+            PlayErrors.ErrorType err; int? errParam; Entity errEntity; Card hoverCard;
+            return FindHoverOption(gs, e, out err, out errParam, out errEntity, out hoverCard) >= 0;
         }
 
-        static int FindHoverOption(GameState gs, Entity e, out PlayErrors.ErrorType err, out int? errParam, out Entity errEntity)
+        static int FindHoverOption(GameState gs, Entity e, out PlayErrors.ErrorType err, out int? errParam, out Entity errEntity, out Card matchedHoverCard)
         {
             err = PlayErrors.ErrorType.INVALID;
             errParam = null;
             errEntity = e;
+            matchedHoverCard = null;
             if (gs == null || e == null) return -1;
             var packet = gs.GetOptionsPacket();
             if (packet == null || packet.List == null) return -1;
@@ -814,7 +832,7 @@ namespace HSAEnhanced
 
                 bool validTarget = opt.Main.IsValidTarget(entityId);
                 bool validMain = opt.Main.PlayErrorInfo != null && opt.Main.PlayErrorInfo.IsValid();
-                if (validTarget && validMain) return i;
+                if (validTarget && validMain) { matchedHoverCard = hoverCard; return i; }
 
                 if (!validMain && opt.Main.PlayErrorInfo != null)
                 {
@@ -887,16 +905,41 @@ namespace HSAEnhanced
             HSAEnhanced.Combat.WhenReady(ui, e, () =>
             {
                 var gs = GS;
-                PlayErrors.ErrorType err; int? errParam; Entity errEntity;
-                int opt = FindHoverOption(gs, e, out err, out errParam, out errEntity);
-                if (opt < 0) { SayHoverError(ui, err, errParam, errEntity, e); return; }
-                var think = ThinkEmoteManager.Get();
-                if (think != null) think.NotifyOfActivity();
-                gs.SetSelectedOption(opt);
-                gs.SetSelectedOptionTarget(e.GetEntityId());
-                gs.SetSelectedOptionPosition(0);
-                gs.SendOption();
+                PlayErrors.ErrorType err; int? errParam; Entity errEntity; Card hoverCard;
+                int opt = FindHoverOption(gs, e, out err, out errParam, out errEntity, out hoverCard);
+                if (opt < 0)
+                {
+                    if (gs != null && gs.IsValidOption(e))
+                    {
+                        Log.Info("battlegrounds: direct option fallback for " + e.GetName());
+                        if (!InputManager.Get().DoNetworkResponse(e, true, GAME_TAG.TAG_NOT_SET))
+                            ui.Say(Str.Join(Name(e), Str.Unavailable));
+                        return;
+                    }
+                    Log.Info("battlegrounds: hover option failed for " + e.GetName() + " (id=" + e.GetEntityId() + ", hovers=" + HoverTargets().Count + ", err=" + err + ")");
+                    SayHoverError(ui, err, errParam, errEntity, e);
+                    return;
+                }
                 var card = e.GetCard();
+                var hoverActor = hoverCard == null ? null : hoverCard.GetActor();
+                var hoverTarget = hoverActor == null ? null : hoverActor.GetComponent<MoveMinionHoverTarget>();
+                if (hoverTarget == null && hoverCard != null) hoverTarget = hoverCard.GetComponentInChildren<MoveMinionHoverTarget>(true);
+                gs.SetSelectedSubOption(-1);
+                gs.SetSelectedOptionPosition(0);
+                if (hoverTarget != null && card != null)
+                {
+                    Log.Info("battlegrounds: drop " + e.GetName() + " on hover target " + hoverCard.name + " (opt=" + opt + ")");
+                    hoverTarget.DropCardOnHoverTarget(card);
+                }
+                else
+                {
+                    Log.Info("battlegrounds: send hover option " + opt + " for " + e.GetName());
+                    var think = ThinkEmoteManager.Get();
+                    if (think != null) think.NotifyOfActivity();
+                    gs.SetSelectedOption(opt);
+                    gs.SetSelectedOptionTarget(e.GetEntityId());
+                    gs.SendOption();
+                }
                 if (card != null) card.UpdateActorState(false);
             });
         }

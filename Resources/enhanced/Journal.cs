@@ -236,6 +236,7 @@ namespace HSAEnhanced
             if (!TavernGuideActive() || Battlegrounds) menu.AddOption(Journal.Word("GLUE_PROGRESSION_QUESTS_TITLE"), () => ShowQuests(false, 0));
             menu.AddOption(Journal.Word("GLUE_PROGRESSION_REWARDS_TITLE"), () => ShowTrack(MainTrack(), false, 0));
             if (!Battlegrounds) menu.AddOption(AchievementsTitle(), () => ShowCategories(0));
+            if (CanSkipApprentice()) menu.AddOption(SkipApprenticeLabel(), SkipApprentice);
             menu.AddOption(Str.Back, () => Navigation.GoBack());
             Show(menu, at, () => ShowMain(Index));
         }
@@ -256,6 +257,7 @@ namespace HSAEnhanced
             // regular Journal. The tray hides its buttons during tab changes, so scanning its
             // transient Unity hierarchy can return an empty or misleading list.
             AddNativeTabValues(menu, tray);
+            if (CanSkipApprentice()) menu.AddOption(SkipApprenticeLabel(), SkipApprentice);
             menu.AddOption(Str.Back, () => Navigation.GoBack());
             Show(menu, at, () => ShowNativeTabs(Index));
         }
@@ -1508,8 +1510,43 @@ namespace HSAEnhanced
                         menu.AddOption(Str.Join(Str.Clean(category.Title), Str.Clean(set.Title), Str.Clean(set.Description)), () => ShowQuestSet(set, 0));
                     }
                 }
+            if (CanSkipApprentice()) menu.AddOption(SkipApprenticeLabel(), SkipApprentice);
             menu.AddOption(Str.Back, () => ShowMain(0));
             Show(menu, at, () => ShowTavernGuide(Index));
+        }
+
+        bool CanSkipApprentice()
+        {
+            try { return !Battlegrounds && GameUtils.CanSkipApprentice(); } catch { return false; }
+        }
+
+        static string SkipApprenticeLabel()
+        {
+            var text = Str.Word("GLOBAL_OPTIONS_SKIP_NPR", "GLUE_PROGRESSION_APPRENTICE_SKIP_BUTTON");
+            return string.IsNullOrEmpty(text) ? "Skip Apprentice" : text;
+        }
+
+        void SkipApprentice()
+        {
+            if (!Journal.Online(this)) return;
+            Log.Info("journal: skip apprentice requested");
+            var popup = UnityEngine.Object.FindObjectOfType<JournalPopup>();
+            var widget = popup == null ? null : Ref.Get<Hearthstone.UI.Widget>(popup, "m_widget");
+            if (widget != null)
+            {
+                widget.TriggerEvent("CODE_SKIP_APPRENTICE");
+                return;
+            }
+            DialogManager.Get().ShowLeaguePromoteSelfManuallyDialog(() =>
+            {
+                if (!Network.IsLoggedIn())
+                    DialogManager.Get().ShowReconnectHelperDialog(() => { RankMgr.Get().RequestSkipApprentice(); if (popup != null) popup.Close(); });
+                else
+                {
+                    RankMgr.Get().RequestSkipApprentice();
+                    if (popup != null) popup.Close();
+                }
+            });
         }
 
         void ShowQuestSet(TavernGuideQuestSetDataModel set, int at)

@@ -91,7 +91,9 @@ namespace HSAEnhanced.Core
             Generic.Claims.Add(go => ShopScreen.Active && go.name == "Blocker" && UnderFullScreenBlocker(go));
             Generic.Claims.Add(go => BlackMarketWatcher.Active > 0 && (go.GetComponentInChildren<BlackMarketMainPage>(true) != null || go.GetComponentInChildren<BlackMarketItemPopup>(true) != null));
             Generic.Claims.Add(go => LuckyDrawWatcher.Active > 0 && go.GetComponentInChildren<LuckyDrawWidget>(true) != null);
-            Generic.Claims.Add(go => Journal.Active && (go.GetComponentInChildren<JournalPopup>(true) != null || go.GetComponentInParent<JournalPopup>() != null));
+            // Claim only the JournalPopup root itself, not child popups opened over it
+            // (such as Apprentice welcome/tutorial popups, Tavern Pass info, or Skip Apprentice dialogs).
+            Generic.Claims.Add(go => Journal.Active && go.GetComponentInChildren<JournalPopup>(true) != null);
         }
 
         static bool UnderFullScreenBlocker(GameObject go)
