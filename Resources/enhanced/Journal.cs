@@ -1177,16 +1177,15 @@ namespace HSAEnhanced
                 Str.Clean(data.XpBoostText)));
             if (isEvent) Info(menu, EventTimeLeft());
             var nodes = Nodes(track);
-            // every reward that can be claimed now and needs no choice, one after the other
+            // every reward that can be claimed now, one after the other (choose-one rewards open their picker)
             var ready = new List<RewardTrackNodeRewardsDataModel>();
-            foreach (var node in nodes) foreach (var tier in Tiers(node)) if (Claimable(track, tier) && (tier.Items == null || !tier.Items.ChooseOne)) ready.Add(tier);
+            foreach (var node in nodes) foreach (var tier in Tiers(node)) if (Claimable(track, tier)) ready.Add(tier);
             LogLevels(track, nodes);
             if (ready.Count > 0)
                 menu.AddOption(Str.Words(Str.Word("GLUE_PROGRESSION_REWARD_TRACK_POPUP_SKIN_CHOICE_CTA"), ready.Count.ToString()), () =>
                 {
                     if (!Journal.Online(this)) return;
-                    var first = ready[0];
-                    if (ClaimTier(track, first, 0)) RebuildSoon();
+                    Claim(track, isEvent, ready[0]);
                 });
             foreach (var n in nodes)
             {

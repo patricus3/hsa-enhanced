@@ -149,11 +149,16 @@ namespace HSAEnhanced.Core
         // handling; true: ours took the key press (the game's handling is skipped)
         internal static bool HandleKeys()
         {
+            if (Typing) return false;
+            if (HSAEnhanced.Report.Bind.Pressed)
+            {
+                if (Speech.UsingSapi) Speech.Silence();
+                HSAEnhanced.Report.Start();
+                return true;
+            }
             var top = Top;
             if (top == null) return false;
-            if (Typing) return false;
             if (Input.anyKeyDown && Speech.UsingSapi) Speech.Silence();
-            if (HSAEnhanced.Report.Bind.Pressed) { HSAEnhanced.Report.Start(); return true; }
             if (Keys.Help.Pressed) { Speech.Say(top.Help()); return true; }
             bool mine = false;
             try { mine = top.HandleKey(); } catch (Exception e) { Log.Error(e); }

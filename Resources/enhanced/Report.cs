@@ -80,6 +80,7 @@ namespace HSAEnhanced
             worker.IsBackground = true;
             worker.Start();
             while (!finished.WaitOne(0)) yield return null;
+            finished.Close();
             Done(ok, why);
         }
 
