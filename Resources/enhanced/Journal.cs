@@ -1548,6 +1548,8 @@ namespace HSAEnhanced
             var menu = new Core.Menu(this, Journal.Word("GLUE_PROGRESSION_TAVERN_GUIDE_TITLE"), () => ShowMain(0));
             TavernGuideDataModel guide = null;
             try { guide = TavernGuideManager.Get().GetTavernGuideDataModel(); } catch { }
+            var sets = new List<KeyValuePair<TavernGuideQuestSetCategoryDataModel, TavernGuideQuestSetDataModel>>();
+            var ready = new List<TavernGuideQuestSetDataModel>();
             if (guide != null && guide.TavernGuideQuestSetCategories != null)
                 foreach (var category in guide.TavernGuideQuestSetCategories)
                 {
@@ -1555,13 +1557,49 @@ namespace HSAEnhanced
                     foreach (var s in category.TavernGuideQuestSets)
                     {
                         if (s == null) continue;
-                        var set = s;
-                        menu.AddOption(Str.Join(Str.Clean(category.Title), Str.Clean(set.Title), Str.Clean(set.Description)), () => ShowQuestSet(set, 0));
+                        sets.Add(new KeyValuePair<TavernGuideQuestSetCategoryDataModel, TavernGuideQuestSetDataModel>(category, s));
+                        if (s.CompletionAchievement != null && s.CompletionAchievement.Status == AchievementManager.AchievementStatus.COMPLETED)
+                            ready.Add(s);
                     }
                 }
+            if (ready.Count > 0)
+                menu.AddOption(Str.Words(Str.Word("GLUE_PROGRESSION_REWARD_TRACK_POPUP_SKIN_CHOICE_CTA"), ready.Count.ToString()), () =>
+                    ClaimTavernGuideReward(ready[0].CompletionAchievement, () => ShowTavernGuide(0)));
+            foreach (var entry in sets)
+            {
+                var category = entry.Key;
+                var set = entry.Value;
+                bool claimable = set.CompletionAchievement != null && set.CompletionAchievement.Status == AchievementManager.AchievementStatus.COMPLETED;
+                menu.AddOption(Str.Join(Str.Clean(category.Title), Str.Clean(set.Title),
+                    claimable ? Str.Word("GLUE_PROGRESSION_REWARD_TRACK_POPUP_SKIN_CHOICE_CTA") : null,
+                    Str.Clean(set.Description)), () => ShowQuestSet(set, 0));
+            }
             if (CanSkipApprentice()) menu.AddOption(SkipApprenticeLabel(), SkipApprentice);
             menu.AddOption(Str.Back, () => ShowMain(0));
             Show(menu, at, () => ShowTavernGuide(Index));
+            Log.Info("journal: tavern guide, " + sets.Count + " sets, " + ready.Count + " to claim");
+        }
+
+        void ClaimTavernGuideReward(AchievementDataModel a, Action back)
+        {
+            if (a == null || !Journal.Online(this)) return;
+            var record = GameDbf.Achievement.GetRecord(a.ID);
+            bool chooseOne = record != null && record.RewardListRecord != null && record.RewardListRecord.ChooseOne;
+            if (chooseOne && a.RewardList != null && a.RewardList.Items != null)
+            {
+                ChooseOne(a.RewardList, Str.Clean(a.Name), back, item =>
+                {
+                    Log.Info("journal: claim tavern guide achievement " + a.ID + " item " + item.AssetId);
+                    AchievementManager.Get().ClaimAchievementReward(a.ID, item.AssetId);
+                    m_rebuild = back;
+                    RebuildSoon();
+                });
+                return;
+            }
+            Log.Info("journal: claim tavern guide achievement " + a.ID);
+            AchievementManager.Get().ClaimAchievementReward(a.ID);
+            m_rebuild = back;
+            RebuildSoon();
         }
 
         bool CanSkipApprentice()
@@ -1578,7 +1616,10 @@ namespace HSAEnhanced
         void SkipApprentice()
         {
             if (!Journal.Online(this)) return;
-            Log.Info("journal: skip apprentice requested");
+            bool unclaimedTrack = false, unclaimedGuide = false;
+            try { unclaimedTrack = RewardTrackManager.Get()?.HasAnyUnclaimedApprenticeRewards() ?? false; } catch { }
+            try { unclaimedGuide = TavernGuideManager.Get()?.HasUnclaimedSetReward() ?? false; } catch { }
+            Log.Info("journal: skip apprentice requested (unclaimedTrack=" + unclaimedTrack + ", unclaimedGuide=" + unclaimedGuide + ")");
             var popup = UnityEngine.Object.FindObjectOfType<JournalPopup>();
             var widget = popup == null ? null : Ref.Get<Hearthstone.UI.Widget>(popup, "m_widget");
             if (widget != null)
@@ -1614,7 +1655,7 @@ namespace HSAEnhanced
             if (done != null)
             {
                 var label = Str.Join(Journal.Word("GLUE_PROGRESSION_APPRENTICE_TAVERN_GUIDE_COMPLETION_REWARD"), AchievementLabel(done));
-                if (done.Status == AchievementManager.AchievementStatus.COMPLETED) menu.AddOption(label, () => ClaimAchievement(done, () => ShowQuestSet(set, 0)));
+                if (done.Status == AchievementManager.AchievementStatus.COMPLETED) menu.AddOption(label, () => ClaimTavernGuideReward(done, () => ShowQuestSet(set, 0)));
                 else Info(menu, label);
             }
             menu.AddOption(Str.Back, () => ShowTavernGuide(0));
