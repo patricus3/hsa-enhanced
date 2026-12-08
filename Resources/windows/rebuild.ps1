@@ -136,5 +136,7 @@ foreach ($d in Get-ChildItem -Directory (Join-Path $Src 'strings') -ErrorAction 
 Copy-Item $Out $GameAsm -Force
 Hash $GameAsm | Set-Content $InstalledHash
 Hash $vanilla | Set-Content (Join-Path $Data 'built_for.sha256')
+$relVer = Join-Path $Src 'release-version.txt'
+if (Test-Path $relVer) { Copy-Item $relVer (Join-Path $Data 'release-version.txt') -Force }
 Clear-Prompt
 Log "done: built for $(Read-Text (Join-Path $Data 'built_for.sha256'))"
