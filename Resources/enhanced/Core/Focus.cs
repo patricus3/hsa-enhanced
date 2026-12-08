@@ -156,6 +156,12 @@ namespace HSAEnhanced.Core
                 HSAEnhanced.Report.Start();
                 return true;
             }
+            if (HSAEnhanced.Updater.Bind.Pressed)
+            {
+                if (Speech.UsingSapi) Speech.Silence();
+                HSAEnhanced.Updater.Start();
+                return true;
+            }
             var top = Top;
             if (top == null) return false;
             if (Input.anyKeyDown && Speech.UsingSapi) Speech.Silence();

@@ -1,3 +1,4 @@
+param([switch]$Force)
 # Runs as the signed-in player (the "Hearthstone Access prompt" task, started hidden through
 # prompt.vbs every minute). The rebuild task runs as SYSTEM and cannot show anything on the
 # desktop: when a game update removed the mod while Hearthstone runs, it leaves prompt\waiting.txt
@@ -49,7 +50,7 @@ function Check-ReleaseUpdate {
 
     $lastCheck = 0L
     $due = -not ((Test-Path $checked) -and [long]::TryParse((Get-Content $checked -Raw).Trim(), [ref]$lastCheck) -and ($now - $lastCheck) -lt 86400)
-    if (-not $due -and -not $newGame) { return }
+    if (-not $Force -and -not $due -and -not $newGame) { return }
     if ($newGame) { Set-Content $seenGame $gameKey }
 
     try {
@@ -64,15 +65,19 @@ function Check-ReleaseUpdate {
         $currentText = if (Test-Path $versionFile) { (Get-Content $versionFile -Raw).Trim() } else { '0.0.0' }
         if ($currentText -notmatch '^v?(\d+\.\d+\.\d+)$') { $currentText = '0.0.0' }
         $currentVersion = [version]($currentText -replace '^v', '')
-        $why = if ($newGame) { 'game start' } else { 'daily' }
+        $why = if ($Force) { 'in-game F5' } elseif ($newGame) { 'game start' } else { 'daily' }
         if ($latestVersion -le $currentVersion) { Log-Update "release check ($why): $latestTag is the latest, $currentText installed"; return }
 
         $offered = Join-Path $mine 'release-offered.txt'
-        # "No" holds for that release only until the next game start, where it is asked again
-        if (-not $newGame -and (Test-Path $offered) -and (Get-Content $offered -Raw).Trim() -eq $latestTag) { return }
-        Log-Update "release check ($why): offering $latestTag, $currentText installed"
-        $answer = Ask "Hearthstone Access Enhanced $latestTag is available (you have $currentText). Install it now? Hearthstone will close if it is running. The official update package will be downloaded from GitHub; Windows may ask you to approve the installer." $MB_YESNO $MB_ICONINFO
-        if ($answer -ne $IDYES) { Set-Content $offered $latestTag; return }
+        if (-not $Force) {
+            # "No" holds for that release only until the next game start, where it is asked again
+            if (-not $newGame -and (Test-Path $offered) -and (Get-Content $offered -Raw).Trim() -eq $latestTag) { return }
+            Log-Update "release check ($why): offering $latestTag, $currentText installed"
+            $answer = Ask "Hearthstone Access Enhanced $latestTag is available (you have $currentText). Install it now? Hearthstone will close if it is running. The official update package will be downloaded from GitHub; Windows may ask you to approve the installer." $MB_YESNO $MB_ICONINFO
+            if ($answer -ne $IDYES) { Set-Content $offered $latestTag; return }
+        } else {
+            Log-Update "release check ($why): installing $latestTag, $currentText installed"
+        }
 
         $asset = $release.assets | Where-Object { $_.name -eq '1.Hearthstone.access.enhanced.for.Windows.zip' } | Select-Object -First 1
         if (-not $asset) { throw "Windows update package is missing from release $latestTag" }
@@ -107,6 +112,7 @@ function Check-ReleaseUpdate {
 }
 
 Check-ReleaseUpdate
+if ($Force) { exit 0 }
 
 function GameAssembly {
     $p = Get-Process Hearthstone -ErrorAction SilentlyContinue | Select-Object -First 1

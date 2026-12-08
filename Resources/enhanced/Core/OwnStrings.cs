@@ -135,6 +135,11 @@ namespace HSAEnhanced.Core
             { "HSA_ENHANCED_REPORT_FAILED", L("en", "The report could not be sent: {0}", "pl", "Nie udało się wysłać zgłoszenia: {0}") },
             { "HSA_ENHANCED_REPORT_CANCELLED", L("en", "Report cancelled", "pl", "Zgłoszenie anulowane") },
             { "HSA_ENHANCED_REPORT_BUSY", L("en", "A report is already being sent", "pl", "Zgłoszenie jest już wysyłane") },
+            { "HSA_ENHANCED_UPDATE_CHECKING", L("en", "Checking for updates", "pl", "Sprawdzanie aktualizacji") },
+            { "HSA_ENHANCED_UPDATE_BUSY", L("en", "Already checking for updates", "pl", "Sprawdzanie aktualizacji jest już w toku") },
+            { "HSA_ENHANCED_UPDATE_LATEST", L("en", "You have the latest version, {0}", "pl", "Masz najnowszą wersję, {0}") },
+            { "HSA_ENHANCED_UPDATE_STARTING", L("en", "Updating to version {0}. Hearthstone will close.", "pl", "Aktualizowanie do wersji {0}. Hearthstone zostanie zamknięty.") },
+            { "HSA_ENHANCED_UPDATE_FAILED", L("en", "Could not check for updates: {0}", "pl", "Nie udało się sprawdzić aktualizacji: {0}") },
             { "HSA_ENHANCED_RANDOM_CARD", L("en", "Random {0} card", "pl", "Losowa karta: {0}") },
             { "HSA_ENHANCED_SHOP_QUANTITY", L(
                 "en", "Quantity: {0}", "pl", "Ilość: {0}", "de", "Menge: {0}", "es", "Cantidad: {0}", "fr", "Quantité : {0}",

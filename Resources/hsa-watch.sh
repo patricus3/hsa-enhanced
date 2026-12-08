@@ -52,11 +52,14 @@ fix_agents() {
 }
 
 check_release_update() {
+    local force="${1:-0}"
     local now last_check current json latest_tag newer asset_url asset_digest expected_digest actual_digest offered tmp installer answer
     now=$(date +%s)
-    last_check=$(cat "$H/release-check-epoch" 2>/dev/null || echo 0)
-    [[ "$last_check" =~ ^[0-9]+$ ]] || last_check=0
-    [ $((now - last_check)) -ge 86400 ] || return 1
+    if [ "$force" != 1 ]; then
+        last_check=$(cat "$H/release-check-epoch" 2>/dev/null || echo 0)
+        [[ "$last_check" =~ ^[0-9]+$ ]] || last_check=0
+        [ $((now - last_check)) -ge 86400 ] || return 1
+    fi
 
     json=$(curl -fsSL --max-time 15 -H 'User-Agent: HearthstoneAccessEnhanced-Updater' \
         https://api.github.com/repos/patricus3/hsa-enhanced/releases/latest) || { log "release check failed: GitHub API request failed"; return 1; }
@@ -75,9 +78,16 @@ PY
 )
     [ "$newer" = yes ] || return 1
     offered="$H/release-offered.txt"
-    [ "$(cat "$offered" 2>/dev/null)" != "$latest_tag" ] || return 1
-    answer=$(osascript -e "button returned of (display dialog \"Hearthstone Access Enhanced $latest_tag is available (you have $current). Install it now? Hearthstone is currently closed; the official update package will be downloaded from GitHub.\" buttons {\"Not now\", \"Install\"} default button \"Install\" cancel button \"Not now\" with icon note)" 2>>"$LOG") || { log "release update prompt was dismissed"; echo "$latest_tag" > "$offered"; return 1; }
-    if [ "$answer" != Install ]; then echo "$latest_tag" > "$offered"; return 1; fi
+    if [ "$force" != 1 ]; then
+        [ "$(cat "$offered" 2>/dev/null)" != "$latest_tag" ] || return 1
+        answer=$(osascript -e "button returned of (display dialog \"Hearthstone Access Enhanced $latest_tag is available (you have $current). Install it now? Hearthstone is currently closed; the official update package will be downloaded from GitHub.\" buttons {\"Not now\", \"Install\"} default button \"Install\" cancel button \"Not now\" with icon note)" 2>>"$LOG") || { log "release update prompt was dismissed"; echo "$latest_tag" > "$offered"; return 1; }
+        if [ "$answer" != Install ]; then echo "$latest_tag" > "$offered"; return 1; fi
+    else
+        log "in-game F5 update: closing Hearthstone for release $latest_tag"
+        osascript -e 'quit app "Hearthstone"' >/dev/null 2>&1
+        for i in $(seq 1 15); do pgrep -x Hearthstone >/dev/null || break; sleep 1; done
+        pkill -x Hearthstone 2>/dev/null
+    fi
 
     asset_url=$(printf '%s' "$json" | python3 -c 'import json,sys; r=json.load(sys.stdin); print(next((a["browser_download_url"] for a in r.get("assets",[]) if a.get("name") == "2.Hearthstone.access.enhanced.for.Mac.zip"), ""))') || { log "release update failed: invalid asset metadata"; return 1; }
     [ -n "$asset_url" ] || { log "release update failed: Mac package is missing from $latest_tag"; return 1; }
@@ -107,6 +117,11 @@ PY
     log "started the installer for release $latest_tag"
     return 0
 }
+
+if [ "${1:-}" = "--force-update" ]; then
+    check_release_update 1
+    exit $?
+fi
 
 log "watcher started"
 [ -f "$H/update-installing" ] || rm -rf "$H"/update.* 2>/dev/null
