@@ -53,11 +53,13 @@ namespace HSAEnhanced
             return list;
         }
 
-        // a single reward on show (a pack, gold, a card, a card back...): it waits for a click
+        // a single reward on show (a pack, gold, a card, a card back...): it waits for a click.
+        // Rewards nested inside a QuestToast (e.g. DeckReward in QuestToast/RootObject/RewardBone)
+        // are owned and dismissed by QuestToast's own ClickCatcher via PanelUI, not by RewardChestUI.
         internal static Reward Single()
         {
             foreach (var r in UnityEngine.Object.FindObjectsByType<Reward>(FindObjectsSortMode.None))
-                if (r != null && r.gameObject.activeInHierarchy && r.IsShown) return r;
+                if (r != null && r.gameObject.activeInHierarchy && r.IsShown && r.GetComponentInParent<QuestToast>() == null) return r;
             return null;
         }
 
@@ -70,7 +72,8 @@ namespace HSAEnhanced
                 s_claimed = true;
                 Generic.Claims.Add(go => Shown && (go.GetComponentInChildren<ChestRewardDisplay>(true) != null || go.GetComponentInParent<ChestRewardDisplay>() != null
                     || go.GetComponentInChildren<RewardBoxesDisplay>(true) != null || go.GetComponentInParent<RewardBoxesDisplay>() != null
-                    || go.GetComponentInChildren<Reward>(true) != null || go.GetComponentInParent<Reward>() != null));
+                    || (go.GetComponent<QuestToast>() == null && go.GetComponentInParent<QuestToast>() == null
+                        && (go.GetComponentInChildren<Reward>(true) != null || go.GetComponentInParent<Reward>() != null))));
             }
             bool shown = Shown;
             if (s_ui != null && !shown) { var old = s_ui; s_ui = null; Focus.Pop(old); }
@@ -235,6 +238,14 @@ namespace HSAEnhanced
                     }
                     Log.Info("rewards: continue the end screen");
                     Core.Click.Peg(end.m_hitbox);
+                    return;
+                }
+                // if this reward is mounted inside a QuestToast, dismiss the toast's click catcher
+                var toast = r.GetComponentInParent<QuestToast>();
+                if (toast != null && toast.m_clickCatcher != null && toast.m_clickCatcher.gameObject.activeInHierarchy)
+                {
+                    Log.Info("rewards: dismiss QuestToast for " + r.name);
+                    Core.Click.Peg(toast.m_clickCatcher);
                     return;
                 }
                 // Reward's click catcher forwards RELEASE to this listener dispatcher.
