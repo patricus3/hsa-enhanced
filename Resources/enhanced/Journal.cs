@@ -289,37 +289,43 @@ namespace HSAEnhanced
         internal void ShowMain(int at)
         {
             s_current = this;
-            // The Journal's set of native tabs changes with features and account state. Use the
-            // controls the game actually created instead of maintaining a parallel tab list.
-            if (FindJournalTray() != null) { ShowNativeTabs(at); return; }
+            // In regular and Apprentice Journal (!Battlegrounds), always expose the full native tab
+            // list (including Profile and Journey/Podróż) even on frame 0 before JournalTrayDisplay
+            // finishes its opening activation delay.
+            if (!Battlegrounds) { ShowNativeTabs(at); return; }
             var menu = new Core.Menu(this, Journal.Word("GLUE_TOOLTIP_BUTTON_JOURNAL_HEADLINE"), () => Navigation.GoBack());
-            AddTopTavernGuideClaimShortcut(menu, () => ShowMain(0));
-            if (!Battlegrounds && m_type != Global.RewardTrackType.APPRENTICE) AddEventEntry(menu);
-            if (TavernGuideActive()) menu.AddOption(TavernGuideTabLabel(), () => ShowTavernGuide(0));
-            if (!TavernGuideActive() || Battlegrounds) menu.AddOption(Journal.Word("GLUE_PROGRESSION_QUESTS_TITLE"), () => ShowQuests(false, 0));
+            menu.AddOption(Journal.Word("GLUE_PROGRESSION_QUESTS_TITLE"), () => ShowQuests(false, 0));
             menu.AddOption(Journal.Word("GLUE_PROGRESSION_REWARDS_TITLE"), () => ShowTrack(MainTrack(), false, 0));
-            if (!Battlegrounds) menu.AddOption(AchievementsTitle(), () => ShowCategories(0));
-            if (CanSkipApprentice()) menu.AddOption(SkipApprenticeLabel(), SkipApprentice);
             menu.AddOption(Str.Back, () => Navigation.GoBack());
             Show(menu, at, () => ShowMain(Index));
         }
 
-        // Keep the game's live tab controls as the source of truth. Scanning only the tray avoids
-        // flattening every text/button in the Journal popup into one noisy accessibility list.
+        // Keep the game's live tab controls as the source of truth, including when the tray is
+        // temporarily inactive during JournalPopup's opening delay or tab transitions.
         static JournalTrayDisplay FindJournalTray()
         {
-            try { return UnityEngine.Object.FindObjectOfType<JournalTrayDisplay>(); } catch { return null; }
+            try
+            {
+                var popup = UnityEngine.Object.FindObjectOfType<JournalPopup>();
+                if (popup != null)
+                {
+                    var child = popup.GetComponentInChildren<JournalTrayDisplay>(true);
+                    if (child != null) return child;
+                }
+                var all = UnityEngine.Object.FindObjectsByType<JournalTrayDisplay>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                if (all != null && all.Length > 0) return all[0];
+                return UnityEngine.Object.FindObjectOfType<JournalTrayDisplay>();
+            }
+            catch { return null; }
         }
 
         void ShowNativeTabs(int at)
         {
             var tray = FindJournalTray();
-            if (tray == null) { ShowMain(0); return; }
             var menu = new Core.Menu(this, Journal.Word("GLUE_TOOLTIP_BUTTON_JOURNAL_HEADLINE"), () => Navigation.GoBack());
             AddTopTavernGuideClaimShortcut(menu, () => ShowNativeTabs(0));
             // Discover the game's current tab enum, then filter modes that are not tabs in the
-            // regular Journal. The tray hides its buttons during tab changes, so scanning its
-            // transient Unity hierarchy can return an empty or misleading list.
+            // regular Journal. Works even if tray is still null/inactive on frame 0.
             AddNativeTabValues(menu, tray);
             if (CanSkipApprentice()) menu.AddOption(SkipApprenticeLabel(), SkipApprentice);
             menu.AddOption(Str.Back, () => Navigation.GoBack());
@@ -328,7 +334,8 @@ namespace HSAEnhanced
 
         void AddNativeTabValues(Core.Menu menu, JournalTrayDisplay tray)
         {
-            var type = tray.GetType().GetNestedType("JournalTab", BindingFlags.Public | BindingFlags.NonPublic);
+            var hostType = tray == null ? typeof(JournalTrayDisplay) : tray.GetType();
+            var type = hostType.GetNestedType("JournalTab", BindingFlags.Public | BindingFlags.NonPublic);
             if (type == null || !type.IsEnum) return;
             Log.Info("journal: discovered native tabs " + string.Join(", ", Enum.GetNames(type)));
             var seen = new HashSet<ulong>();
@@ -347,10 +354,11 @@ namespace HSAEnhanced
                 menu.AddOption(label, () =>
                 {
                     Log.Info("journal: selected tab " + selectedName);
+                    var liveTray = tray ?? FindJournalTray();
                     if (selectedName == "Campaign")
                     {
                         OpeningJourney = true;
-                        SelectNativeTab(selectedName, selectedTab, tray);
+                        SelectNativeTab(selectedName, selectedTab, liveTray);
                         Core.Jobs.Run(OpenJourneyAfterTabChange());
                     }
                     else if (selectedName == "Event") ShowEvent(0);
@@ -360,7 +368,7 @@ namespace HSAEnhanced
                     else if (selectedName == "Achievment") ShowCategories(0);
                     else if (selectedName == "Profile")
                     {
-                        try { SelectNativeTab(selectedName, selectedTab, tray); } catch (Exception e) { Log.Error(e); }
+                        try { SelectNativeTab(selectedName, selectedTab, liveTray); } catch (Exception e) { Log.Error(e); }
                         ShowProfile(label, 0);
                         RebuildSoon();     // ratings and Battlegrounds finishes come from the server
                     }
@@ -413,7 +421,7 @@ namespace HSAEnhanced
                 try { if (Ref.Call(spj, "SelectDestinationViaDeepLink", dest)) return; }
                 catch (TargetInvocationException e) { Log.Error(e); }
             }
-            Ref.Call(tray, "ForceChangeActiveTabViaDeepLink", tab);
+            if (tray != null) Ref.Call(tray, "ForceChangeActiveTabViaDeepLink", tab);
         }
 
         static void OpenJourneyScene()
@@ -587,10 +595,11 @@ namespace HSAEnhanced
 
         bool NativeTabAvailable(string name, JournalTrayDisplay tray)
         {
-            var meta = Ref.Get(tray, "m_journalMetaDatamodel");
+            var meta = tray == null ? null : Ref.Get(tray, "m_journalMetaDatamodel");
             if (name == "Event")
             {
-                if (Ref.Get<bool>(meta, "m_EventActive") || Ref.Get<bool>(meta, "m_EventTabActive")) return true;
+                if (m_type == Global.RewardTrackType.APPRENTICE) return false;
+                if (meta != null && (Ref.Get<bool>(meta, "m_EventActive") || Ref.Get<bool>(meta, "m_EventTabActive"))) return true;
                 try { return SpecialEventManager.Get()?.GetCurrentSpecialEvent(true) != null; } catch { return false; }
             }
             if (name == "ApprenticeTrack") return false;
