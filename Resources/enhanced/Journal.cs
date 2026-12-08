@@ -905,7 +905,14 @@ namespace HSAEnhanced
 
         static bool TavernGuideActive()
         {
-            try { var t = TavernGuideManager.Get(); return t != null && t.IsTavernGuideActive(); } catch { return false; }
+            try
+            {
+                var t = TavernGuideManager.Get();
+                if (t == null) return false;
+                if (t.IsTavernGuideActive() || t.HasUnclaimedSetReward()) return true;
+                return !GameUtils.HasCompletedApprentice();
+            }
+            catch { return false; }
         }
 
         RewardTrack MainTrack() { return RewardTrackManager.Get().GetRewardTrack(m_type); }
@@ -1546,10 +1553,12 @@ namespace HSAEnhanced
         void ShowTavernGuide(int at)
         {
             var menu = new Core.Menu(this, Journal.Word("GLUE_PROGRESSION_TAVERN_GUIDE_TITLE"), () => ShowMain(0));
+            var tgm = TavernGuideManager.Get();
             TavernGuideDataModel guide = null;
-            try { guide = TavernGuideManager.Get().GetTavernGuideDataModel(); } catch { }
+            try { guide = tgm == null ? null : tgm.GetTavernGuideDataModel(); } catch { }
             var sets = new List<KeyValuePair<TavernGuideQuestSetCategoryDataModel, TavernGuideQuestSetDataModel>>();
-            var ready = new List<TavernGuideQuestSetDataModel>();
+            var ready = new List<AchievementDataModel>();
+            var readyIds = new HashSet<int>();
             if (guide != null && guide.TavernGuideQuestSetCategories != null)
                 foreach (var category in guide.TavernGuideQuestSetCategories)
                 {
@@ -1558,13 +1567,31 @@ namespace HSAEnhanced
                     {
                         if (s == null) continue;
                         sets.Add(new KeyValuePair<TavernGuideQuestSetCategoryDataModel, TavernGuideQuestSetDataModel>(category, s));
-                        if (s.CompletionAchievement != null && s.CompletionAchievement.Status == AchievementManager.AchievementStatus.COMPLETED)
-                            ready.Add(s);
+                        if (s.CompletionAchievement != null && s.CompletionAchievement.Status == AchievementManager.AchievementStatus.COMPLETED && readyIds.Add(s.CompletionAchievement.ID))
+                            ready.Add(s.CompletionAchievement);
                     }
                 }
+            // Also include any unclaimed Tavern Guide completion achievement tracked in
+            // TavernGuideManager.m_achievementStatusMap (which blocks Skip Apprentice even if
+            // its quest set is not currently listed in GetTavernGuideDataModel).
+            try
+            {
+                var map = tgm == null ? null : Ref.Get<Dictionary<int, AchievementManager.AchievementStatus>>(tgm, "m_achievementStatusMap");
+                if (map != null)
+                {
+                    var am = AchievementManager.Get();
+                    foreach (var kv in map)
+                    {
+                        if (kv.Value != AchievementManager.AchievementStatus.COMPLETED || !readyIds.Add(kv.Key)) continue;
+                        var dm = am == null ? null : am.GetAchievementDataModel(kv.Key);
+                        if (dm != null) ready.Add(dm);
+                    }
+                }
+            }
+            catch { }
             if (ready.Count > 0)
                 menu.AddOption(Str.Words(Str.Word("GLUE_PROGRESSION_REWARD_TRACK_POPUP_SKIN_CHOICE_CTA"), ready.Count.ToString()), () =>
-                    ClaimTavernGuideReward(ready[0].CompletionAchievement, () => ShowTavernGuide(0)));
+                    ClaimTavernGuideReward(ready[0], () => ShowTavernGuide(0)));
             foreach (var entry in sets)
             {
                 var category = entry.Key;
@@ -1577,7 +1604,9 @@ namespace HSAEnhanced
             if (CanSkipApprentice()) menu.AddOption(SkipApprenticeLabel(), SkipApprentice);
             menu.AddOption(Str.Back, () => ShowMain(0));
             Show(menu, at, () => ShowTavernGuide(Index));
-            Log.Info("journal: tavern guide, " + sets.Count + " sets, " + ready.Count + " to claim");
+            bool active = false, hasUnclaimed = false;
+            try { active = tgm != null && tgm.IsTavernGuideActive(); hasUnclaimed = tgm != null && tgm.HasUnclaimedSetReward(); } catch { }
+            Log.Info("journal: tavern guide, active=" + active + ", hasUnclaimedSet=" + hasUnclaimed + ", " + sets.Count + " sets, " + ready.Count + " to claim");
         }
 
         void ClaimTavernGuideReward(AchievementDataModel a, Action back)
