@@ -85,6 +85,54 @@ namespace HSAEnhanced
 
         internal static string Word(string key) { return Str.Word(key); }
 
+        internal static string ItemName(RewardItemDataModel item)
+        {
+            if (item == null) return null;
+            string n = null;
+            try { n = RewardUtils.GetName(item, false); } catch { }
+            n = Str.Clean(n);
+            if (n.Length > 0) return n;
+            try
+            {
+                if (item.Deck != null)
+                {
+                    var deckName = item.Deck.Pouch != null ? Str.Clean(item.Deck.Pouch.Name) : "";
+                    var cls = item.Deck.Class != TAG_CLASS.INVALID ? Str.Clean(GameStrings.GetClassName(item.Deck.Class)) : "";
+                    if (deckName.Length > 0) return cls.Length > 0 && deckName.IndexOf(cls, StringComparison.OrdinalIgnoreCase) < 0 ? Str.Join(deckName, cls) : deckName;
+                    if (cls.Length > 0) return cls;
+                }
+                if (item.DeckTemplateId > 0)
+                {
+                    var dt = GameDbf.DeckTemplate.GetRecord(item.DeckTemplateId);
+                    var dn = dt != null && dt.DeckRecord != null ? Str.Clean(dt.DeckRecord.Name) : "";
+                    var cls = dt != null && dt.ClassId > 0 ? Str.Clean(GameStrings.GetClassName((TAG_CLASS)dt.ClassId)) : "";
+                    if (dn.Length > 0) return cls.Length > 0 && dn.IndexOf(cls, StringComparison.OrdinalIgnoreCase) < 0 ? Str.Join(dn, cls) : dn;
+                    if (cls.Length > 0) return cls;
+                }
+                if (item.HeroClassId > 0)
+                {
+                    var cls = Str.Clean(GameStrings.GetClassName((TAG_CLASS)item.HeroClassId));
+                    if (cls.Length > 0) return cls;
+                }
+                if (item.Card != null && !string.IsNullOrEmpty(item.Card.Name))
+                    return Str.Clean(item.Card.Name);
+                if (item.Booster != null)
+                {
+                    var b = GameDbf.Booster.GetRecord((int)item.Booster.Type);
+                    if (b != null)
+                    {
+                        var bn = Str.Clean(BoosterPackUtils.GetBoosterPackName(b));
+                        if (bn.Length > 0) return bn;
+                    }
+                }
+                if (item.Currency != null && !string.IsNullOrEmpty(item.Currency.DisplayText))
+                    return Str.Clean(item.Currency.DisplayText);
+            }
+            catch { }
+            var desc = Str.Clean(item.StandaloneDescription);
+            return desc.Length > 0 ? desc : null;
+        }
+
         // a reward list as the game words it (its description; else each item's name)
         internal static string Rewards(RewardListDataModel list)
         {
@@ -95,10 +143,8 @@ namespace HSAEnhanced
             if (list.Items != null)
                 foreach (var item in list.Items)
                 {
-                    string n = null;
-                    try { n = RewardUtils.GetName(item, false); } catch { }
-                    n = Str.Clean(n);
-                    if (n.Length > 0) names.Add(item.Quantity > 1 ? item.Quantity + " " + n : n);
+                    var n = ItemName(item);
+                    if (!string.IsNullOrEmpty(n)) names.Add(item.Quantity > 1 ? item.Quantity + " " + n : n);
                 }
             return names.Count == 0 ? null : Str.Join(names.ToArray());
         }
@@ -1307,16 +1353,20 @@ namespace HSAEnhanced
         {
             var menu = new Core.Menu(this, title, back);
             Info(menu, list.Description);
+            int idx = 0;
             foreach (var i in list.Items)
             {
                 var item = i;
                 if (item == null) continue;
-                string name = null;
-                try { name = RewardUtils.GetName(item, false); } catch { }
-                var label = Str.Join(Str.Words(Str.Clean(name), item.Quantity > 1 ? item.Quantity.ToString() : null), Str.Clean(item.StandaloneDescription));
-                if (label.Length == 0) continue;
+                idx++;
+                var name = Journal.ItemName(item);
+                var desc = Str.Clean(item.StandaloneDescription);
+                var label = Str.Join(Str.Words(name, item.Quantity > 1 ? item.Quantity.ToString() : null),
+                    desc.Length > 0 && !string.Equals(desc, name, StringComparison.OrdinalIgnoreCase) ? desc : null);
+                if (label.Length == 0) label = item.ItemType + " " + idx;
                 menu.AddOption(label, () => claim(item));
             }
+            Log.Info("journal: choose one '" + title + "' (" + idx + " items)");
             menu.AddOption(Str.Back, back);
             Show(menu, 0, null);
         }
