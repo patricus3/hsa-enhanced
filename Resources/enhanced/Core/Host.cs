@@ -106,7 +106,7 @@ namespace HSAEnhanced.Core
         {
             VirtualMouse.Step();
             // the game skipped its input update this frame (a screen of its own holds it): our keys still work
-            if (Input.anyKeyDown && Hooks.KeysFrame != Time.frameCount && (Focus.Top != null || HSAEnhanced.Report.Bind.Pressed || HSAEnhanced.Updater.Bind.Pressed))
+            if (Input.anyKeyDown && Hooks.KeysFrame != Time.frameCount && (Focus.Top != null || HSAEnhanced.Report.Bind.Pressed || HSAEnhanced.Updater.Bind.Pressed || HSAEnhanced.Updater.ForceBind.Pressed))
             {
                 if (Focus.Top != null)
                     Log.Once("keys: the game's input update did not run; " + Focus.Top.GetType().Name + " takes the keys");

@@ -130,7 +130,23 @@ namespace HSAEnhanced
             }
             catch { }
             var desc = Str.Clean(item.StandaloneDescription);
-            return desc.Length > 0 ? desc : null;
+            if (desc.Length > 0) return desc;
+            try
+            {
+                var t = item.ItemType.ToString();
+                if (t == "LOANER_DECKS")
+                {
+                    var loaner = Str.Word("GLUE_PROGRESSION_APPRENTICE_LOANER_TITLE");
+                    if (!string.IsNullOrEmpty(loaner)) return loaner;
+                }
+                if (t == "GAME_MODE")
+                {
+                    var gm = Str.Word("GLUE_PROGRESSION_APPRENTICE_TRACK_END_TITLE", "GLUE_PROGRESSION_APPRENTICE_REWARD_SCROLL_MODE");
+                    if (!string.IsNullOrEmpty(gm)) return gm;
+                }
+            }
+            catch { }
+            return null;
         }
 
         // a reward list as the game words it (its description; else each item's name)
@@ -277,8 +293,9 @@ namespace HSAEnhanced
             // controls the game actually created instead of maintaining a parallel tab list.
             if (FindJournalTray() != null) { ShowNativeTabs(at); return; }
             var menu = new Core.Menu(this, Journal.Word("GLUE_TOOLTIP_BUTTON_JOURNAL_HEADLINE"), () => Navigation.GoBack());
+            AddTopTavernGuideClaimShortcut(menu, () => ShowMain(0));
             if (!Battlegrounds && m_type != Global.RewardTrackType.APPRENTICE) AddEventEntry(menu);
-            if (TavernGuideActive()) menu.AddOption(Journal.Word("GLUE_PROGRESSION_TAVERN_GUIDE_TITLE"), () => ShowTavernGuide(0));
+            if (TavernGuideActive()) menu.AddOption(TavernGuideTabLabel(), () => ShowTavernGuide(0));
             if (!TavernGuideActive() || Battlegrounds) menu.AddOption(Journal.Word("GLUE_PROGRESSION_QUESTS_TITLE"), () => ShowQuests(false, 0));
             menu.AddOption(Journal.Word("GLUE_PROGRESSION_REWARDS_TITLE"), () => ShowTrack(MainTrack(), false, 0));
             if (!Battlegrounds) menu.AddOption(AchievementsTitle(), () => ShowCategories(0));
@@ -299,6 +316,7 @@ namespace HSAEnhanced
             var tray = FindJournalTray();
             if (tray == null) { ShowMain(0); return; }
             var menu = new Core.Menu(this, Journal.Word("GLUE_TOOLTIP_BUTTON_JOURNAL_HEADLINE"), () => Navigation.GoBack());
+            AddTopTavernGuideClaimShortcut(menu, () => ShowNativeTabs(0));
             // Discover the game's current tab enum, then filter modes that are not tabs in the
             // regular Journal. The tray hides its buttons during tab changes, so scanning its
             // transient Unity hierarchy can return an empty or misleading list.
@@ -423,7 +441,7 @@ namespace HSAEnhanced
             string text = null;
             if (name == "Campaign") text = Str.Word("GLUE_PROGRESSION_JOURNEY_TITLE", "GLUE_SPJ_REWARD_SCROLL_TITLE", "GLUE_PROGRESSION_JOURNEY_TAB_TITLE", "GLUE_JOURNEY_TITLE");
             else if (name == "Event") text = Journal.Word("GLUE_PROGRESSION_EVENT_TAB_TITLE");
-            else if (name == "TavernGuide") text = Journal.Word("GLUE_PROGRESSION_TAVERN_GUIDE_TITLE");
+            else if (name == "TavernGuide") text = TavernGuideTabLabel();
             else if (name == "Quest") text = Journal.Word("GLUE_PROGRESSION_QUESTS_TITLE");
             else if (name == "Reward") text = Journal.Word("GLUE_PROGRESSION_REWARDS_TITLE");
             else if (name == "Achievment") text = AchievementsTitle();
@@ -905,14 +923,84 @@ namespace HSAEnhanced
 
         static bool TavernGuideActive()
         {
+            try { if (!GameUtils.HasCompletedApprentice()) return true; } catch { }
             try
             {
                 var t = TavernGuideManager.Get();
-                if (t == null) return false;
-                if (t.IsTavernGuideActive() || t.HasUnclaimedSetReward()) return true;
-                return !GameUtils.HasCompletedApprentice();
+                if (t != null && (t.IsTavernGuideActive() || t.HasUnclaimedSetReward())) return true;
             }
-            catch { return false; }
+            catch { }
+            return UnclaimedTavernGuideAchievements().Count > 0;
+        }
+
+        static string TavernGuideTabLabel()
+        {
+            var title = Journal.Word("GLUE_PROGRESSION_TAVERN_GUIDE_TITLE");
+            if (string.IsNullOrEmpty(title)) title = "Tavern Guide";
+            int unclaimed = UnclaimedTavernGuideAchievements().Count;
+            return unclaimed > 0
+                ? Str.Join(title, Str.Words(Str.Word("GLUE_PROGRESSION_REWARD_TRACK_POPUP_SKIN_CHOICE_CTA"), unclaimed.ToString()))
+                : title;
+        }
+
+        void AddTopTavernGuideClaimShortcut(Core.Menu menu, Action back)
+        {
+            if (Battlegrounds) return;
+            var ready = UnclaimedTavernGuideAchievements();
+            if (ready.Count == 0) return;
+            var title = Journal.Word("GLUE_PROGRESSION_TAVERN_GUIDE_TITLE");
+            if (string.IsNullOrEmpty(title)) title = "Tavern Guide";
+            var label = Str.Join(title, Str.Words(Str.Word("GLUE_PROGRESSION_REWARD_TRACK_POPUP_SKIN_CHOICE_CTA"), ready.Count.ToString()));
+            menu.AddOption(label, () => ClaimTavernGuideReward(ready[0], back));
+        }
+
+        static List<AchievementDataModel> UnclaimedTavernGuideAchievements()
+        {
+            var ready = new List<AchievementDataModel>();
+            var seen = new HashSet<int>();
+            try
+            {
+                var tgm = TavernGuideManager.Get();
+                if (tgm != null) Ref.Call(tgm, "UpdateAllAchievementStatusMap");
+                var am = AchievementManager.Get();
+                // 1) All DBF TavernGuideQuestSet completion achievements (authoritative source for m_achievementStatusMap)
+                var dbfSets = GameDbf.TavernGuideQuestSet == null ? null : GameDbf.TavernGuideQuestSet.GetRecords();
+                if (dbfSets != null && am != null)
+                {
+                    foreach (var rec in dbfSets)
+                    {
+                        if (rec == null || rec.CompletionAchievement == 0) continue;
+                        var dm = am.GetAchievementDataModel(rec.CompletionAchievement);
+                        if (dm != null && dm.Status == AchievementManager.AchievementStatus.COMPLETED && seen.Add(dm.ID))
+                            ready.Add(dm);
+                    }
+                }
+                // 2) TavernGuideManager's live m_achievementStatusMap
+                var map = tgm == null ? null : Ref.Get<Dictionary<int, AchievementManager.AchievementStatus>>(tgm, "m_achievementStatusMap");
+                if (map != null && am != null)
+                {
+                    foreach (var kv in map)
+                    {
+                        if (kv.Value != AchievementManager.AchievementStatus.COMPLETED || !seen.Add(kv.Key)) continue;
+                        var dm = am.GetAchievementDataModel(kv.Key);
+                        if (dm != null) ready.Add(dm);
+                    }
+                }
+            }
+            catch { }
+            return ready;
+        }
+
+        static RewardListDataModel EnsureRewardList(AchievementDataModel a, AchievementDbfRecord record)
+        {
+            try { AchievementManager.Get()?.LoadReward(a); } catch { }
+            if (a != null && a.RewardList != null && a.RewardList.Items != null && a.RewardList.Items.Count > 0)
+                return a.RewardList;
+            if (record != null && record.RewardList != 0)
+            {
+                try { return RewardUtils.CreateRewardListDataModelFromRewardListId(record.RewardList); } catch { }
+            }
+            return a == null ? null : a.RewardList;
         }
 
         RewardTrack MainTrack() { return RewardTrackManager.Get().GetRewardTrack(m_type); }
@@ -1180,7 +1268,26 @@ namespace HSAEnhanced
             {
                 if (level == null) continue;
                 xp += level.XpNeeded;
-                try { nodes.Add(RewardTrackFactory.CreateRewardTrackNodeDataModel(asset, level, track.TrackDataModel, states, xp)); }
+                try
+                {
+                    var node = RewardTrackFactory.CreateRewardTrackNodeDataModel(asset, level, track.TrackDataModel, states, xp);
+                    // RewardTrackFactory excludes IsAdditionalRewardType items (HERO_CLASS, GAME_MODE,
+                    // LOANER_DECKS — e.g. Apprentice Level 25 graduation!) from node.FreeRewards.Items
+                    // and puts them in node.AdditionalRewards.RewardLists instead. Merge them back into
+                    // node.FreeRewards.Items so those levels are labeled and claimable.
+                    if (node != null && node.FreeRewards != null && node.AdditionalRewards != null && node.AdditionalRewards.RewardLists != null)
+                    {
+                        if (node.FreeRewards.Items == null) node.FreeRewards.Items = new RewardListDataModel();
+                        if (node.FreeRewards.Items.Items == null) node.FreeRewards.Items.Items = new Hearthstone.UI.DataModelList<RewardItemDataModel>();
+                        foreach (var extra in node.AdditionalRewards.RewardLists)
+                        {
+                            if (extra == null || extra.Items == null || extra.Items.Items == null) continue;
+                            foreach (var item in extra.Items.Items)
+                                if (item != null) node.FreeRewards.Items.Items.Add(item);
+                        }
+                    }
+                    nodes.Add(node);
+                }
                 catch (Exception e) { Log.Error(e); break; }
             }
             return nodes;
@@ -1214,7 +1321,11 @@ namespace HSAEnhanced
         static string TierLabel(RewardTrackNodeRewardsDataModel tier, int level, int current)
         {
             var rewards = Journal.Rewards(tier.Items);
-            if (string.IsNullOrEmpty(rewards)) return null;
+            if (string.IsNullOrEmpty(rewards))
+            {
+                if (tier == null || tier.Items == null || tier.Items.Items == null || tier.Items.Items.Count == 0) return null;
+                rewards = Str.Clean(tier.Summary);
+            }
             return Str.Join(TierName(tier), TierState(tier, level, current), rewards);
         }
 
@@ -1508,9 +1619,10 @@ namespace HSAEnhanced
             if (!Journal.Online(this)) return;
             var record = GameDbf.Achievement.GetRecord(a.ID);
             bool chooseOne = record != null && record.RewardListRecord != null && record.RewardListRecord.ChooseOne;
-            if (chooseOne && a.RewardList != null && a.RewardList.Items != null)
+            var rewardList = chooseOne ? EnsureRewardList(a, record) : a.RewardList;
+            if (chooseOne && rewardList != null && rewardList.Items != null && rewardList.Items.Count > 0)
             {
-                ChooseOne(a.RewardList, Str.Clean(a.Name), back, item =>
+                ChooseOne(rewardList, Str.Clean(a.Name), back, item =>
                 {
                     Log.Info("journal: claim achievement " + a.ID + " item " + item.AssetId);
                     AchievementManager.Get().ClaimAchievementReward(a.ID, item.AssetId);
@@ -1557,8 +1669,9 @@ namespace HSAEnhanced
             TavernGuideDataModel guide = null;
             try { guide = tgm == null ? null : tgm.GetTavernGuideDataModel(); } catch { }
             var sets = new List<KeyValuePair<TavernGuideQuestSetCategoryDataModel, TavernGuideQuestSetDataModel>>();
-            var ready = new List<AchievementDataModel>();
+            var ready = UnclaimedTavernGuideAchievements();
             var readyIds = new HashSet<int>();
+            foreach (var r in ready) if (r != null) readyIds.Add(r.ID);
             if (guide != null && guide.TavernGuideQuestSetCategories != null)
                 foreach (var category in guide.TavernGuideQuestSetCategories)
                 {
@@ -1571,24 +1684,6 @@ namespace HSAEnhanced
                             ready.Add(s.CompletionAchievement);
                     }
                 }
-            // Also include any unclaimed Tavern Guide completion achievement tracked in
-            // TavernGuideManager.m_achievementStatusMap (which blocks Skip Apprentice even if
-            // its quest set is not currently listed in GetTavernGuideDataModel).
-            try
-            {
-                var map = tgm == null ? null : Ref.Get<Dictionary<int, AchievementManager.AchievementStatus>>(tgm, "m_achievementStatusMap");
-                if (map != null)
-                {
-                    var am = AchievementManager.Get();
-                    foreach (var kv in map)
-                    {
-                        if (kv.Value != AchievementManager.AchievementStatus.COMPLETED || !readyIds.Add(kv.Key)) continue;
-                        var dm = am == null ? null : am.GetAchievementDataModel(kv.Key);
-                        if (dm != null) ready.Add(dm);
-                    }
-                }
-            }
-            catch { }
             if (ready.Count > 0)
                 menu.AddOption(Str.Words(Str.Word("GLUE_PROGRESSION_REWARD_TRACK_POPUP_SKIN_CHOICE_CTA"), ready.Count.ToString()), () =>
                     ClaimTavernGuideReward(ready[0], () => ShowTavernGuide(0)));
@@ -1614,19 +1709,24 @@ namespace HSAEnhanced
             if (a == null || !Journal.Online(this)) return;
             var record = GameDbf.Achievement.GetRecord(a.ID);
             bool chooseOne = record != null && record.RewardListRecord != null && record.RewardListRecord.ChooseOne;
-            if (chooseOne && a.RewardList != null && a.RewardList.Items != null)
+            var rewardList = chooseOne ? EnsureRewardList(a, record) : a.RewardList;
+            if (chooseOne && rewardList != null && rewardList.Items != null && rewardList.Items.Count > 0)
             {
-                ChooseOne(a.RewardList, Str.Clean(a.Name), back, item =>
+                ChooseOne(rewardList, Str.Clean(a.Name), back, item =>
                 {
                     Log.Info("journal: claim tavern guide achievement " + a.ID + " item " + item.AssetId);
                     AchievementManager.Get().ClaimAchievementReward(a.ID, item.AssetId);
+                    try { AchievementManager.Get().ShowNextReward(null); } catch { }
                     m_rebuild = back;
                     RebuildSoon();
                 });
                 return;
             }
             Log.Info("journal: claim tavern guide achievement " + a.ID);
-            AchievementManager.Get().ClaimAchievementReward(a.ID);
+            if (AchievementManager.Get().ClaimAchievementReward(a.ID))
+            {
+                try { AchievementManager.Get().ShowNextReward(null); } catch { }
+            }
             m_rebuild = back;
             RebuildSoon();
         }
@@ -1647,15 +1747,20 @@ namespace HSAEnhanced
             if (!Journal.Online(this)) return;
             bool unclaimedTrack = false, unclaimedGuide = false;
             try { unclaimedTrack = RewardTrackManager.Get()?.HasAnyUnclaimedApprenticeRewards() ?? false; } catch { }
-            try { unclaimedGuide = TavernGuideManager.Get()?.HasUnclaimedSetReward() ?? false; } catch { }
-            Log.Info("journal: skip apprentice requested (unclaimedTrack=" + unclaimedTrack + ", unclaimedGuide=" + unclaimedGuide + ")");
-            var popup = UnityEngine.Object.FindObjectOfType<JournalPopup>();
-            var widget = popup == null ? null : Ref.Get<Hearthstone.UI.Widget>(popup, "m_widget");
-            if (widget != null)
+            var guideReady = UnclaimedTavernGuideAchievements();
+            try { unclaimedGuide = (TavernGuideManager.Get()?.HasUnclaimedSetReward() ?? false) || guideReady.Count > 0; } catch { unclaimedGuide = guideReady.Count > 0; }
+            Log.Info("journal: skip apprentice requested (unclaimedTrack=" + unclaimedTrack + ", unclaimedGuide=" + unclaimedGuide + ", guideReady=" + guideReady.Count + ")");
+            if (unclaimedTrack)
             {
-                widget.TriggerEvent("CODE_SKIP_APPRENTICE");
+                ShowTrack(MainTrack(), false, 0);
                 return;
             }
+            if (guideReady.Count > 0)
+            {
+                ShowTavernGuide(0);
+                return;
+            }
+            var popup = UnityEngine.Object.FindObjectOfType<JournalPopup>();
             DialogManager.Get().ShowLeaguePromoteSelfManuallyDialog(() =>
             {
                 if (!Network.IsLoggedIn())

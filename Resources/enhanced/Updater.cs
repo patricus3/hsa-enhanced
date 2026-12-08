@@ -6,35 +6,40 @@ using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using HSAEnhanced.Core;
 using UnityEngine;
 
 namespace HSAEnhanced
 {
-    // F5: check GitHub for a newer release. If up to date, speaks the current version;
-    // if a newer release exists, launches the platform updater (prompt.ps1 / hsa-watch.sh)
-    // which verifies the SHA-256 checksum, closes Hearthstone, and installs the update.
+    // F5: check GitHub for a newer release (Shift+F5: force reinstall/repatch latest release).
+    // Uses api.github.com (uncached, live tag_name) with github.com/releases/latest redirect as fallback.
     static class Updater
     {
-        const string Host = "github.com";
+        const string ApiHost = "api.github.com";
+        const string ApiPath = "/repos/patricus3/hsa-enhanced/releases/latest";
+        const string WebHost = "github.com";
+        const string WebPath = "/patricus3/hsa-enhanced/releases/latest";
         const int Port = 443;
-        const string PathLatest = "/patricus3/hsa-enhanced/releases/latest";
+
+        static readonly Regex TagNameRegex = new Regex("\"tag_name\"\\s*:\\s*\"([^\"]+)\"");
 
         static bool s_busy;
 
         internal static readonly HSAEnhanced.Core.Key Bind = HSAEnhanced.Core.Key.Of(KeyCode.F5);
+        internal static readonly HSAEnhanced.Core.Key ForceBind = HSAEnhanced.Core.Key.WithShift(KeyCode.F5);
 
-        internal static void Start()
+        internal static void Start(bool force = false)
         {
             if (s_busy) { Speech.Say(Speech.S("HSA_ENHANCED_UPDATE_BUSY"), true); return; }
             s_busy = true;
-            Log.Info("update: checking");
+            Log.Info("update: checking (force=" + force + ")");
             Speech.Say(Speech.S("HSA_ENHANCED_UPDATE_CHECKING"), true);
-            Jobs.Run(Check());
+            Jobs.Run(Check(force));
         }
 
-        static IEnumerator Check()
+        static IEnumerator Check(bool force)
         {
             string dataDir = DataDir();
             string installed = "";
@@ -55,18 +60,18 @@ namespace HSAEnhanced
             while (!finished.WaitOne(0)) yield return null;
             finished.Close();
 
-            if (string.IsNullOrEmpty(latest))
+            string cleanInstalled = StripV(installed);
+            string cleanLatest = StripV(latest);
+            if (string.IsNullOrEmpty(cleanLatest) || ParseParts(cleanLatest) == null)
             {
                 s_busy = false;
-                why = string.IsNullOrEmpty(why) ? "unknown error" : why;
-                Log.Info("update: check failed: " + why);
+                why = string.IsNullOrEmpty(why) ? "invalid version response" : why;
+                Log.Info("update: check failed: " + why + " (raw='" + (latest ?? "") + "')");
                 Speech.Say(Speech.S("HSA_ENHANCED_UPDATE_FAILED", why), true);
                 yield break;
             }
 
-            string cleanInstalled = StripV(installed);
-            string cleanLatest = StripV(latest);
-            if (!IsNewer(cleanLatest, cleanInstalled))
+            if (!force && !IsNewer(cleanLatest, cleanInstalled))
             {
                 s_busy = false;
                 string shown = string.IsNullOrEmpty(cleanInstalled) ? cleanLatest : cleanInstalled;
@@ -75,7 +80,7 @@ namespace HSAEnhanced
                 yield break;
             }
 
-            Log.Info("update: newer version available (" + cleanInstalled + " -> " + cleanLatest + ")");
+            Log.Info("update: launching updater (" + cleanInstalled + " -> " + cleanLatest + ", force=" + force + ")");
             string launchError;
             if (!LaunchUpdater(dataDir, isMac, out launchError))
             {
@@ -91,46 +96,79 @@ namespace HSAEnhanced
 
         static string FetchLatestVersion(out string why)
         {
+            string apiErr;
+            var tag = FetchFromApi(out apiErr);
+            if (!string.IsNullOrEmpty(tag)) { why = null; return tag; }
+            var fallback = FetchFromRedirect(out why);
+            if (!string.IsNullOrEmpty(fallback)) { why = null; return fallback; }
+            if (!string.IsNullOrEmpty(apiErr)) why = apiErr;
+            return null;
+        }
+
+        static string FetchFromApi(out string why)
+        {
+            why = null;
+            var text = HttpsRequest(ApiHost, "GET " + ApiPath + " HTTP/1.1\r\n"
+                + "Host: " + ApiHost + "\r\n"
+                + "User-Agent: HearthstoneAccessEnhanced-Updater\r\n"
+                + "Accept: application/vnd.github+json\r\n"
+                + "Connection: close\r\n\r\n", 32768, out why);
+            if (string.IsNullOrEmpty(text)) return null;
+            var m = TagNameRegex.Match(text);
+            if (m.Success && m.Groups[1].Value.Trim().Length > 0) return m.Groups[1].Value.Trim();
+            why = "tag_name not found in API response";
+            return null;
+        }
+
+        static string FetchFromRedirect(out string why)
+        {
+            why = null;
+            var text = HttpsRequest(WebHost, "HEAD " + WebPath + " HTTP/1.1\r\n"
+                + "Host: " + WebHost + "\r\n"
+                + "User-Agent: HearthstoneAccessEnhanced-Updater\r\n"
+                + "Cache-Control: no-cache\r\n"
+                + "Connection: close\r\n\r\n", 16384, out why);
+            if (string.IsNullOrEmpty(text)) return null;
+            foreach (var raw in text.Split('\n'))
+            {
+                var line = raw.Trim();
+                if (!line.StartsWith("Location:", StringComparison.OrdinalIgnoreCase)) continue;
+                int tagIdx = line.LastIndexOf("/tag/", StringComparison.OrdinalIgnoreCase);
+                if (tagIdx < 0) continue;
+                var tag = line.Substring(tagIdx + 5).Trim();
+                int q = tag.IndexOfAny(new[] { '?', '#', '/' });
+                if (q >= 0) tag = tag.Substring(0, q);
+                if (tag.Length > 0) return tag;
+            }
+            why = "unexpected server response";
+            return null;
+        }
+
+        static string HttpsRequest(string host, string request, int maxBytes, out string why)
+        {
             why = null;
             using (var tcp = new TcpClient())
             {
-                var ar = tcp.BeginConnect(Host, Port, null, null);
+                var ar = tcp.BeginConnect(host, Port, null, null);
                 if (!ar.AsyncWaitHandle.WaitOne(15000)) { why = "connection timed out"; return null; }
                 tcp.EndConnect(ar);
                 var net = tcp.GetStream();
                 net.ReadTimeout = 15000;
                 net.WriteTimeout = 15000;
-                // Only reads the public redirect Location header to compare version numbers;
-                // the actual download and SHA-256 verification are done by the OS updater script.
                 using (var tls = new SslStream(net, false, (sender, cert, chain, errors) => cert != null))
                 {
                     tls.ReadTimeout = 15000;
                     tls.WriteTimeout = 15000;
-                    tls.AuthenticateAsClient(Host, null, SslProtocols.Tls12, false);
-                    var req = "HEAD " + PathLatest + " HTTP/1.1\r\n"
-                        + "Host: " + Host + "\r\n"
-                        + "User-Agent: HearthstoneAccessEnhanced-Updater\r\n"
-                        + "Connection: close\r\n\r\n";
-                    var bytes = Encoding.ASCII.GetBytes(req);
+                    tls.AuthenticateAsClient(host, null, SslProtocols.Tls12, false);
+                    var bytes = Encoding.ASCII.GetBytes(request);
                     tls.Write(bytes, 0, bytes.Length);
                     tls.Flush();
 
                     var answer = new MemoryStream();
                     var buf = new byte[4096];
                     int n;
-                    while (answer.Length < 16384 && (n = tls.Read(buf, 0, buf.Length)) > 0) answer.Write(buf, 0, n);
-                    var text = Encoding.UTF8.GetString(answer.ToArray());
-                    foreach (var raw in text.Split('\n'))
-                    {
-                        var line = raw.Trim();
-                        if (!line.StartsWith("Location:", StringComparison.OrdinalIgnoreCase)) continue;
-                        int tagIdx = line.LastIndexOf("/tag/", StringComparison.OrdinalIgnoreCase);
-                        if (tagIdx < 0) continue;
-                        var tag = line.Substring(tagIdx + 5).Trim();
-                        if (tag.Length > 0) return tag;
-                    }
-                    why = "unexpected server response";
-                    return null;
+                    while (answer.Length < maxBytes && (n = tls.Read(buf, 0, buf.Length)) > 0) answer.Write(buf, 0, n);
+                    return Encoding.UTF8.GetString(answer.ToArray());
                 }
             }
         }
@@ -175,7 +213,7 @@ namespace HSAEnhanced
         static string StripV(string s)
         {
             if (string.IsNullOrEmpty(s)) return "";
-            s = s.Trim();
+            s = s.Trim().Trim('\uFEFF');
             return s.Length > 0 && (s[0] == 'v' || s[0] == 'V') ? s.Substring(1) : s;
         }
 

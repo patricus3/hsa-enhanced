@@ -159,7 +159,13 @@ namespace HSAEnhanced.Core
             if (HSAEnhanced.Updater.Bind.Pressed)
             {
                 if (Speech.UsingSapi) Speech.Silence();
-                HSAEnhanced.Updater.Start();
+                HSAEnhanced.Updater.Start(false);
+                return true;
+            }
+            if (HSAEnhanced.Updater.ForceBind.Pressed)
+            {
+                if (Speech.UsingSapi) Speech.Silence();
+                HSAEnhanced.Updater.Start(true);
                 return true;
             }
             var top = Top;
