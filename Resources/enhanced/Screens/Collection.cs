@@ -61,7 +61,8 @@ namespace HSAEnhanced
         }
     }
 
-    // the new deck's format picker (the hero picker's Switch Format): its formats, each with what it is
+    // the format picker (the deck tray's Switch Format, and the new deck's in the hero picker): its
+    // formats, each with what it is
     static class FormatPicker
     {
         static FormatPickerUI s_ui;
@@ -89,20 +90,49 @@ namespace HSAEnhanced
         }
     }
 
+    // A format is chosen the way the popup's own button tells the tray: its *_BUTTON_CLICKED event
+    // runs DeckPickerTrayDisplay.SwitchFormatTypeAndRankedPlayMode, which we call (pressing the
+    // popup's button did not reach the tray, and the picker stayed up). The popup has no close of
+    // its own (a click on the format it was opened on closes it): Backspace and Escape choose that
+    // format again. Its HIDE event alone hid the popup but left the tray in the picker (the Switch
+    // Format button gone, the picker's keys still ours on buttons that no longer worked).
     class FormatPickerUI : Core.Screen
     {
         readonly GameObject m_root;
         Menu m_menu;
         string m_signature;
         float m_next;
+        bool m_chosen;      // a format was chosen: the game closes the picker (in 0.8 s)
 
         internal FormatPickerUI(GameObject root) { m_root = root; }
 
         internal override bool Alive { get { return m_root != null && m_root.activeInHierarchy; } }
 
-        static readonly string[][] Formats = {
-            new[] { "GLOBAL_STANDARD", "GLOBAL_TOOLTIP_MODE_STANDARD" }, new[] { "GLOBAL_WILD", "GLOBAL_TOOLTIP_MODE_WILD" },
-            new[] { "GLOBAL_TWIST", "GLOBAL_TOOLTIP_MODE_TWIST" }, new[] { "GLUE_TOURNAMENT_CASUAL", "GLOBAL_TOOLTIP_MODE_CASUAL" } };
+        // the formats the popup offers: the game's name, what it is, the button's object name
+        class Format
+        {
+            internal string Name, Tip, Part; internal VisualsFormatType Type;
+            internal Format(string name, string tip, string part, VisualsFormatType type) { Name = name; Tip = tip; Part = part; Type = type; }
+        }
+
+        static readonly Format[] Formats = {
+            new Format("GLOBAL_STANDARD", "GLOBAL_TOOLTIP_MODE_STANDARD", "Standard", VisualsFormatType.VFT_STANDARD),
+            new Format("GLOBAL_WILD", "GLOBAL_TOOLTIP_MODE_WILD", "Wild", VisualsFormatType.VFT_WILD),
+            new Format("GLOBAL_CLASSIC", "GLOBAL_TOOLTIP_MODE_CLASSIC", "Classic", VisualsFormatType.VFT_CLASSIC),
+            new Format("GLOBAL_TWIST", "GLOBAL_TOOLTIP_MODE_TWIST", "Twist", VisualsFormatType.VFT_TWIST),
+            new Format("GLUE_TOURNAMENT_CASUAL", "GLOBAL_TOOLTIP_MODE_CASUAL", "Casual", VisualsFormatType.VFT_CASUAL) };
+
+        // the format a button of the popup stands for: by its shown name, else by its object's name
+        // (StandardFormat, WildFormat, Casual); null when it is none of them
+        static Format FormatOf(GameButton button)
+        {
+            foreach (var f in Formats)
+                if (string.Equals(Str.Word(f.Name), button.Label, StringComparison.CurrentCultureIgnoreCase)) return f;
+            var name = button.Object.name;
+            foreach (var f in Formats)
+                if (name.IndexOf(f.Part, StringComparison.OrdinalIgnoreCase) >= 0) return f;
+            return null;
+        }
 
         internal bool Refresh()
         {
@@ -113,28 +143,66 @@ namespace HSAEnhanced
             var sig = string.Join("\n", buttons.ConvertAll(b => b.Label).ToArray());
             if (m_menu != null && sig == m_signature) return true;
             m_signature = sig;
+            object keep = m_menu == null ? null : m_menu.KeyAt(m_menu.Index);
             var menu = new Menu(this, Speech.S("ACCESSIBILITY_GLOBAL_CHOOSE_FORMAT"), Back);
             foreach (var b in buttons)
             {
                 var button = b;
-                string description = null;
-                foreach (var f in Formats)
-                    if (f[1] != null && string.Equals(Str.Word(f[0]), button.Label, StringComparison.CurrentCultureIgnoreCase)) description = Str.Word(f[1]);
-                menu.AddOption(Str.Join(button.Label, description), () => { Log.Info("format picker: " + button.Label); button.Click(); });
+                var format = FormatOf(button);
+                var description = format == null ? null : Str.Word(format.Tip);
+                menu.AddOption(Str.Join(button.Label, description), () => Choose(button, format), button.Label);
             }
+            var at = menu.IndexOfKey(keep);
+            if (at >= 0) menu.Index = at;
             m_menu = menu;
             Log.Info("format picker: " + GameButton.Describe(buttons));
             return true;
         }
 
-        void Back()
+        // the tray's own handler of the popup's buttons (Twist has none: its button is pressed)
+        void Choose(GameButton button, Format format)
         {
+            if (m_chosen) return;
             var picker = DeckPickerTrayDisplay.Get();
-            var widget = picker == null ? null : Ref.Get<Hearthstone.UI.Widget>(picker, "m_formatTypePickerWidget");
-            if (widget != null) widget.TriggerEvent("HIDE");
+            if (picker == null || format == null || format.Type == VisualsFormatType.VFT_TWIST)
+            {
+                Log.Info("format picker: " + button.Label + " (pressed)");
+                button.Click();
+                return;
+            }
+            Switch(picker, format.Type, button.Label);
         }
 
-        internal override bool HandleKey() { return m_menu != null && m_menu.HandleKey(); }
+        void Switch(DeckPickerTrayDisplay picker, VisualsFormatType type, string label)
+        {
+            Log.Info("format picker: " + label + " (" + type + ")");
+            m_chosen = true;
+            try { picker.SwitchFormatTypeAndRankedPlayMode(type); }
+            catch (Exception e) { m_chosen = false; Log.Error(e); }
+        }
+
+        // the format the picker was opened on, chosen again: the game closes the picker, nothing changes
+        void Back()
+        {
+            if (m_chosen) return;
+            var picker = DeckPickerTrayDisplay.Get();
+            if (picker == null) return;
+            var current = Ref.Get(picker, "m_visualsFormatType");
+            if (!(current is VisualsFormatType) || (VisualsFormatType)current == VisualsFormatType.VFT_UNKNOWN)
+            {
+                Log.Warn("format picker: the format it was opened on is unknown, not closed");
+                return;
+            }
+            Switch(picker, (VisualsFormatType)current, "back");
+        }
+
+        internal override bool HandleKey()
+        {
+            if (m_menu == null) return false;
+            // Escape closes the picker as Backspace does (the game menu opened over it before)
+            if (Keys.Escape.Pressed) { Back(); return true; }
+            return m_menu.HandleKey();
+        }
 
         internal override string Help() { return m_menu == null ? "" : m_menu.Help(); }
 

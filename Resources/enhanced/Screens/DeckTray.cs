@@ -60,6 +60,9 @@ namespace HSAEnhanced
         class Entry { internal float Key; internal int Order; internal string Label; internal Action Press; internal Component Target; }
         class Choice { internal int Page; internal PegUIElement Button; }
 
+        // held by the tray but not the tray's: the format picker's popup (read by FormatPickerUI)
+        static readonly string[] NotTheTrays = { "m_formatTypePickerWidget" };
+
         internal bool Build()
         {
             var entries = new List<Entry>();
@@ -67,7 +70,7 @@ namespace HSAEnhanced
             var choiceObjects = new HashSet<GameObject>();
             foreach (var c in choices) choiceObjects.Add(c.Button.gameObject);
 
-            foreach (var b in Ui.ButtonsIn(Tray, new string[0], v => false))
+            foreach (var b in Ui.ButtonsIn(Tray, NotTheTrays, v => false))
             {
                 if (choiceObjects.Contains(b.Object)) continue;
                 var button = b;
@@ -332,7 +335,7 @@ namespace HSAEnhanced
         // the tray's back button, else the game's own way back
         void GoBack()
         {
-            foreach (var b in Ui.ButtonsIn(Tray, new string[0], v => false))
+            foreach (var b in Ui.ButtonsIn(Tray, NotTheTrays, v => false))
                 if (Labels.IsBack(b.Label)) { Log.Info("deck tray: back"); b.Click(); return; }
             try { Navigation.GoBack(); } catch (Exception e) { Log.Error(e); }
         }
@@ -344,7 +347,7 @@ namespace HSAEnhanced
             foreach (var c in Choices()) sb.Append(c.Button.GetInstanceID()).Append(',');
             var selected = Selected();
             sb.Append('|').Append(selected == null ? 0 : selected.GetInstanceID()).Append(Enabled(PlayButtonOf())).Append(Enabled(FormatButton()));
-            foreach (var b in Ui.ButtonsIn(Tray, new string[0], v => false)) sb.Append('|').Append(b.Label);
+            foreach (var b in Ui.ButtonsIn(Tray, NotTheTrays, v => false)) sb.Append('|').Append(b.Label);
             return sb.ToString();
         }
 
