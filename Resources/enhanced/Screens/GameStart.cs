@@ -6,7 +6,7 @@ using UnityEngine;
 namespace HSAEnhanced
 {
     // The way into a match, said as it happens (our own design, from the game's state):
-    //   "Searching for an Opponent" while matchmaking; "Loading" when the match loads
+    //   "Searching for an Opponent" while matchmaking (not against a friend or the computer); "Loading" when the match loads
     //   who you play against (a player: name and class; the computer: its hero and class)
     //   how many cards you start with, who goes first
     //   after your mulligan: "Waiting for opponent" while they choose; the cards you drew instead
@@ -34,7 +34,9 @@ namespace HSAEnhanced
             // matchmaking and loading
             var mgr = GameMgr.Get();
             bool finding = mgr != null && mgr.IsFindingGame();
-            if (finding && !s_finding) Say(Str.Word("PRESENCE_STATUS_PLAY_QUEUE"));
+            // only when the game really looks for someone (its own matchmaking popup): a friend's
+            // challenge or a game against the computer has the opponent already
+            if (finding && !s_finding && GameUtils.IsMatchmadeGameType(mgr.GetNextGameType(), mgr.GetNextMissionId())) Say(Str.Word("PRESENCE_STATUS_PLAY_QUEUE"));
             s_finding = finding;
             var scenes = SceneMgr.Get();
             bool loading = scenes != null && scenes.GetNextMode() == SceneMgr.Mode.GAMEPLAY && scenes.GetMode() != SceneMgr.Mode.GAMEPLAY;
