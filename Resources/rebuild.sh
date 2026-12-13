@@ -57,4 +57,6 @@ shasum -a 256 "$WORK/vanilla-Assembly-CSharp.dll" | awk '{print $1}' > "$STAGE/b
 if [ -d "$DEST" ]; then rm -rf "$DEST.previous"; mv "$DEST" "$DEST.previous"; fi
 mv "$STAGE" "$DEST"
 chmod -R a+rX "$DEST"
+H_DATA="${HSA_DATA_DIR:-$HOME/Library/Application Support/HearthstoneAccess}"
+if [ -f "$ROOT/release-version.txt" ]; then mkdir -p "$H_DATA" && cp "$ROOT/release-version.txt" "$H_DATA/release-version.txt"; fi
 echo "done: built for $(cat "$DEST/built_for.sha256")"
