@@ -790,7 +790,7 @@ namespace HSAEnhanced
                     else p = Pair("ENTITY_DIED", "MULTIPLE_ENTITIES_DIED");
                     entries[b.Id] = p;
                 }
-                parts.Add(Grouped(entries, before, sourceId, s => NameInList(s, died)));
+                parts.Add(Grouped(entries, before, sourceId, s => NameInList(s, died), false));
             }
             // the other changes (not after a minion fought a minion: its deaths say enough)
             if (quietDamage) changed.Clear();
@@ -901,7 +901,7 @@ namespace HSAEnhanced
 
         // groups ("Your enemies", "All minions", "Your 2 Wisp") take a phrase all their members share;
         // the rest keep theirs; entries with the same phrase are merged into one sentence
-        static string Grouped(Dictionary<int, P> affected, Dictionary<int, S> before, int sourceId, Func<S, string> nameOf)
+        static string Grouped(Dictionary<int, P> affected, Dictionary<int, S> before, int sourceId, Func<S, string> nameOf, bool collapseGroups = true)
         {
             if (affected.Count == 0) return null;
             var fMinions = new List<int>(); var oMinions = new List<int>();
@@ -921,23 +921,26 @@ namespace HSAEnhanced
             var friends = new List<int>(fMinions); if (fHero != 0) friends.Add(fHero);
 
             var groups = new List<KeyValuePair<string, List<int>>>();
-            Action<string, List<int>, int> group = (key, members, min) => { if (members.Count > min) groups.Add(new KeyValuePair<string, List<int>>(A("GAMEPLAY_DIFF_GROUP_" + key), members)); };
-            group("EVERYONE", everyone, 2);
-            group("BOTH_HEROES", heroes, 1);
-            if (fMinions.Count > 0 && oMinions.Count > 0) group("ALL_MINIONS", allMinions, 1);
-            group("ENEMIES", enemies, 1);
-            group("FRIENDLY_CHARACTERS", friends, 1);
-            group("OPPONENT_MINIONS", oMinions, 1);
-            group("FRIENDLY_MINIONS", fMinions, 1);
-            if (sourceId != 0)
+            if (collapseGroups)
             {
-                Func<List<int>, List<int>> without = l => l.FindAll(id => id != sourceId);
-                group("EVERYONE_ELSE", without(everyone), 1);
-                group("ALL_OTHER_MINIONS", without(allMinions), 1);
-                group("OTHER_ENEMIES", without(enemies), 1);
-                group("OTHER_FRIENDLY_CHARACTERS", without(friends), 1);
-                group("OTHER_OPPONENT_MINIONS", without(oMinions), 1);
-                group("OTHER_FRIENDLY_MINIONS", without(fMinions), 1);
+                Action<string, List<int>, int> group = (key, members, min) => { if (members.Count > min) groups.Add(new KeyValuePair<string, List<int>>(A("GAMEPLAY_DIFF_GROUP_" + key), members)); };
+                group("EVERYONE", everyone, 2);
+                group("BOTH_HEROES", heroes, 1);
+                if (fMinions.Count > 0 && oMinions.Count > 0) group("ALL_MINIONS", allMinions, 1);
+                group("ENEMIES", enemies, 1);
+                group("FRIENDLY_CHARACTERS", friends, 1);
+                group("OPPONENT_MINIONS", oMinions, 1);
+                group("FRIENDLY_MINIONS", fMinions, 1);
+                if (sourceId != 0)
+                {
+                    Func<List<int>, List<int>> without = l => l.FindAll(id => id != sourceId);
+                    group("EVERYONE_ELSE", without(everyone), 1);
+                    group("ALL_OTHER_MINIONS", without(allMinions), 1);
+                    group("OTHER_ENEMIES", without(enemies), 1);
+                    group("OTHER_FRIENDLY_CHARACTERS", without(friends), 1);
+                    group("OTHER_OPPONENT_MINIONS", without(oMinions), 1);
+                    group("OTHER_FRIENDLY_MINIONS", without(fMinions), 1);
+                }
             }
             foreach (var side in new[] { true, false })
             {

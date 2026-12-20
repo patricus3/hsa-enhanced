@@ -18,7 +18,7 @@ namespace HSAEnhanced
     //   decks: read line by line (name, format, class, runes, count); Enter edits or deletes
     //   a deck being edited: Add cards (C), See deck (D: its cards, Enter removes one), rename, copy,
     //     Standard / Wild, complete it, Back; every change says the count
-    //   card backs, coins: read as the cards are (Enter: favorite or not); heroes: a list
+    //   card backs, coins, heroes: read as the cards are (Enter: favorite or not)
     //   I reads a card's keywords as its tooltips explain them; a card's view has its related cards
     //   sideboards (E.T.C., Zilliax...): Space on the deck's card opens it, then Add cards, See
     //     sideboard, Zilliax's saved versions, Back to deck; the counts are the sideboard's
@@ -228,7 +228,7 @@ namespace HSAEnhanced
             CtrlF = Core.Key.WithCtrl(KeyCode.F), KeyC = Core.Key.Of(KeyCode.C), KeyD = Core.Key.Of(KeyCode.D), KeyI = Core.Key.Of(KeyCode.I);
 
         // where we are: main, browse, decks, editlist, deletelist, crafting, craftfilters, sets, setgroup,
-        // book (the cards), heroes, backs, coins, massdisenchant, readcard, deckmenu, seedeck
+        // book (the cards), heroclasses, heroes, backs, coins, massdisenchant, readcard, deckmenu, seedeck
         string m_view = "main";
         string m_bookFrom = "main";     // the menu the book was opened from (main, crafting, deckmenu)
         int m_setGroup;
@@ -368,7 +368,8 @@ namespace HSAEnhanced
                 case "setgroup": return SetGroup(display, ref key, ref title, items);
                 case "massdisenchant": return MassDisenchantView(display, ref key, ref title, items);
                 case "book": return Book(display, pm, ref key, ref title, ref intro, ref list);
-                case "heroes": if (view != CollectionUtils.ViewMode.HERO_SKINS) return false; return Heroes(display, pm, ref key, ref title, items);
+                case "heroclasses": if (view != CollectionUtils.ViewMode.HERO_PICKER) return false; return HeroClasses(display, pm, ref key, ref title, items);
+                case "heroes": if (view != CollectionUtils.ViewMode.HERO_SKINS) return false; return Heroes(display, pm, ref key, ref title, ref list);
                 case "backs": if (view != CollectionUtils.ViewMode.CARD_BACKS) return false; return Backs(ref key, ref title, ref list);
                 case "coins": if (view != CollectionUtils.ViewMode.COINS) return false; return Coins(ref key, ref title, ref list);
                 case "deckmenu":
@@ -417,7 +418,7 @@ namespace HSAEnhanced
             title = A("SCREEN_COLLECTION_MANAGER_BROWSE_COLLECTION");
             Add(items, display, A("GLOBAL_CARD_PLURAL"), () => OpenBook("main"));
             if (display.CanViewHeroSkins())
-                Add(items, display, Str.Word("GLUE_COLLECTION_MANAGER_HERO_SKINS_TITLE"), () => { display.SetHeroSkinClass(null); display.SetViewMode(CollectionUtils.ViewMode.HERO_SKINS); Go("heroes"); });
+                Add(items, display, Str.Word("GLUE_COLLECTION_MANAGER_HERO_SKINS_TITLE"), () => OpenHeroPicker(display));
             if (display.CanViewCardBacks())
                 Add(items, display, Str.Word("GLUE_COLLECTION_MANAGER_CARD_BACKS_TITLE"), () => { display.SetViewMode(CollectionUtils.ViewMode.CARD_BACKS); Go("backs"); });
             if (display.CanViewCoins())
@@ -1470,34 +1471,106 @@ namespace HSAEnhanced
 
         // ---- heroes, card backs, coins ----------------------------------------------------------
 
-        bool Heroes(CollectionManagerDisplay display, CollectionPageManager pm, ref string key, ref string title, List<GameButton> items)
+        void OpenHeroPicker(CollectionManagerDisplay display)
         {
-            key = "heroes";
+            var pm = display.m_pageManager as CollectionPageManager;
+            var heroes = pm == null ? null : Ref.Get<CollectibleCardHeroesFilter>(pm, "m_heroesCollection");
+            if (heroes != null)
+            {
+                heroes.FilterOnlyOwned(false);
+                heroes.FilterSearchText(null);
+                heroes.UpdateResults();
+            }
+            display.SetHeroSkinClass(null);
+            display.SetViewMode(CollectionUtils.ViewMode.HERO_PICKER);
+            Go("heroclasses");
+        }
+
+        bool HeroClasses(CollectionManagerDisplay display, CollectionPageManager pm, ref string key, ref string title, List<GameButton> items)
+        {
+            key = "heroclasses";
             title = Str.Word("GLUE_COLLECTION_MANAGER_HERO_SKINS_TITLE");
             var heroes = Ref.Get<CollectibleCardHeroesFilter>(pm, "m_heroesCollection");
-            var list = heroes == null ? null : heroes.GetAllResults();
-            if (list == null) return false;
-            foreach (var h in list)
+            var all = heroes == null ? null : heroes.GetAllResults();
+            if (all == null) return false;
+            foreach (var cls in GameUtils.ORDERED_HERO_CLASSES)
+            {
+                var heroClass = cls;
+                int total = 0, owned = 0;
+                foreach (var h in all)
+                {
+                    if (h == null || h.Class != heroClass) continue;
+                    total++;
+                    if (h.OwnedCount > 0) owned++;
+                }
+                if (total == 0) continue;
+                Add(items, display, Str.Join(ClassName(heroClass), owned + "/" + total), () =>
+                {
+                    display.SetHeroSkinClass(heroClass);
+                    display.SetViewMode(CollectionUtils.ViewMode.HERO_SKINS);
+                    Go("heroes");
+                });
+            }
+            return items.Count > 0;
+        }
+
+        bool Heroes(CollectionManagerDisplay display, CollectionPageManager pm, ref string key, ref string title, ref List<Entry> list)
+        {
+            var cls = display.GetHeroSkinClass();
+            title = cls.HasValue ? ClassName(cls.Value) : Str.Word("GLUE_COLLECTION_MANAGER_HERO_SKINS_TITLE");
+            var heroes = Ref.Get<CollectibleCardHeroesFilter>(pm, "m_heroesCollection");
+            if (heroes == null) return false;
+            heroes.FilterHeroesByActiveClass();
+            var results = heroes.GetAllResults();
+            if (results == null) return false;
+            list = new List<Entry>();
+            var sig = new System.Text.StringBuilder();
+            foreach (var h in results)
             {
                 if (h == null) continue;
                 var c = h;
-                bool owned = h.OwnedCount > 0, isFav = CM.IsFavoriteHero(h.CardId);
-                Add(items, display, Str.Join(Str.Clean(h.Name), ClassName(h.Class), isFav ? Str.Game("GLUE_COLLECTION_MANAGER_FAVORITE_DEFAULT_TEXT", ClassName(h.Class)) : null,
-                    owned ? Str.Word("GLUE_COLLECTION_MANAGER_SEARCH_OWNED") : Str.Word("GLUE_COLLECTION_MANAGER_SEARCH_MISSING")), () =>
+                bool owned = c.OwnedCount > 0, isFav = CM.IsFavoriteHero(c.CardId);
+                sig.Append(c.CardId).Append(':').Append((int)c.PremiumType).Append(isFav ? "*" : "").Append(owned ? "+" : "").Append(',');
+                string favText = isFav ? Str.Game("GLUE_COLLECTION_MANAGER_FAVORITE_DEFAULT_TEXT", ClassName(c.Class)) : null;
+                string ownedText = owned ? Str.Word("GLUE_COLLECTION_MANAGER_SEARCH_OWNED") : Str.Word("GLUE_COLLECTION_MANAGER_SEARCH_MISSING");
+                var lines = new List<string> { CardName(c), ClassName(c.Class), favText, ownedText };
+                try
                 {
-                    if (!owned) { Speech.Say(Str.Word("GLUE_COLLECTION_MANAGER_SEARCH_MISSING")); return; }
-                    if (!HeroSkinUtils.CanToggleFavoriteHeroSkin(c.Class, c.CardId)) { Speech.Say(A("GLOBAL_CANNOT_DO_THAT")); return; }
-                    var def = CM.GetFavoriteHero(c.CardId);
-                    bool make = def == null;
-                    if (make) def = new NetCache.CardDefinition { Name = c.CardId, Premium = c.PremiumType };
-                    Log.Info("collection: favorite hero " + c.CardId + " " + make);
-                    Network.Get().SetFavoriteHero(c.Class, def, make);
-                    if (!Network.IsLoggedIn()) CM.UpdateFavoriteHero(c.Class, c.CardId, c.PremiumType, make);
-                    Speech.Say(A("SCREEN_COLLECTION_MANAGER_FAVORITE_HERO_SKIN_SET"));
-                    m_next = Time.unscaledTime + 1f;
+                    var rec = GameUtils.GetCardHeroRecordForCardId(c.CardDbId);
+                    if (rec != null && rec.Description != null) lines.Add(Str.Clean(rec.Description));
+                }
+                catch { }
+                var def = c.GetEntityDef();
+                if (def != null)
+                {
+                    var rarity = def.GetRarity();
+                    if (rarity != TAG_RARITY.FREE && rarity != TAG_RARITY.INVALID)
+                        try { lines.Add(Str.Clean(GameStrings.GetRarityText(def.IsElite() ? TAG_RARITY.LEGENDARY : rarity))); } catch { }
+                }
+                Clean(lines);
+                list.Add(new Entry
+                {
+                    Name = Str.Join(lines[0], favText, owned ? null : ownedText),
+                    Lines = () => lines,
+                    Enter = () => ToggleFavoriteHero(c, owned),
                 });
             }
+            key = "heroes|" + (cls.HasValue ? ((int)cls.Value).ToString() : "all") + "|" + sig;
             return true;
+        }
+
+        void ToggleFavoriteHero(CollectibleCard c, bool owned)
+        {
+            if (!owned) { Speech.Say(Str.Word("GLUE_COLLECTION_MANAGER_SEARCH_MISSING"), true); return; }
+            if (!HeroSkinUtils.CanToggleFavoriteHeroSkin(c.Class, c.CardId)) { Speech.Say(A("GLOBAL_CANNOT_DO_THAT"), true); return; }
+            var def = CM.GetFavoriteHero(c.CardId);
+            bool make = def == null;
+            if (make) def = new NetCache.CardDefinition { Name = c.CardId, Premium = c.PremiumType };
+            Log.Info("collection: favorite hero " + c.CardId + " " + make);
+            Network.Get().SetFavoriteHero(c.Class, def, make);
+            if (!Network.IsLoggedIn()) CM.UpdateFavoriteHero(c.Class, c.CardId, c.PremiumType, make);
+            Speech.Say(A("SCREEN_COLLECTION_MANAGER_FAVORITE_HERO_SKIN_SET"), true);
+            m_next = Time.unscaledTime + 1f;
         }
 
         bool Backs(ref string key, ref string title, ref List<Entry> list)
@@ -1667,7 +1740,11 @@ namespace HSAEnhanced
                 case "sets": Go(m_setFrom); return;
                 case "setgroup": Go("sets"); return;
                 case "massdisenchant": display.SetViewMode(CollectionUtils.ViewMode.CARDS); Go("crafting"); return;
-                case "heroes": case "backs": case "coins": display.SetViewMode(CollectionUtils.ViewMode.CARDS); Go("browse"); return;
+                case "heroclasses": display.SetHeroSkinClass(null); display.SetViewMode(CollectionUtils.ViewMode.CARDS); Go("browse"); return;
+                case "heroes":
+                    if (Editing) { display.SetHeroSkinClass(null); display.SetViewMode(CollectionUtils.ViewMode.CARDS); Go("deckmenu"); return; }
+                    display.SetHeroSkinClass(null); display.SetViewMode(CollectionUtils.ViewMode.HERO_PICKER); Go("heroclasses"); return;
+                case "backs": case "coins": display.SetViewMode(CollectionUtils.ViewMode.CARDS); Go("browse"); return;
                 case "seedeck": Go("deckmenu"); return;
                 case "deckmenu": return;        // its Back option finishes the deck
             }
@@ -1711,6 +1788,7 @@ namespace HSAEnhanced
                         Editing ? A("SCREEN_COLLECTION_MANAGER_EDIT_DECK_ADD_CARD_HELP", Keys.Enter.Name) : null);
                 if (m_view == "seedeck")
                     return Str.Join(A("SCREEN_ADVENTURE_SCREEN_READING_DECK_HELP"), A("SCREEN_COLLECTION_MANAGER_EDIT_DECK_REMOVE_CARD_HELP", Keys.Enter.Name), A("SCREEN_COLLECTION_MANAGER_EDIT_DECK_CRAFT_CARD_HELP", ShiftEnter.Name));
+                if (m_view == "heroes") return A("SCREEN_COLLECTION_MANAGER_READ_HERO_SKINS_HELP", Keys.Enter.Name);
                 if (m_view == "backs") return A("SCREEN_COLLECTION_MANAGER_READ_CARD_BACKS_HELP", Keys.Enter.Name);
                 if (m_view == "coins") return A("SCREEN_COLLECTION_MANAGER_READ_COINS_HELP", Keys.Enter.Name);
                 return Speech.S(K.MENU_HORIZONTAL_HELP_WITH_BACK_BUTTON, Keys.Enter.Name, Keys.Back.Name);
