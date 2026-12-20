@@ -249,6 +249,7 @@ namespace HSAEnhanced
             }
             if (m_mode == Mode.Assemble) return AssembleKeys();
             if (BgPlay.Active && m_mode != Mode.Choices && m_mode != Mode.Place && BgPlay.HandleKey(this)) return true;
+            if (Is2v2 && Bind.BATTLEGROUNDS_DUOS_SWITCH_TO_TEAMMATES_BOARD.Pressed) { ToggleTeammateBoard(); return true; }
             if (m_mode == Mode.Mulligan) return MulliganKeys();
             // Z: the pet and the board's clickable decorations
             if (Core.Key.Of(KeyCode.Z).Pressed) { BoardObjects.Open(); return true; }
@@ -321,6 +322,15 @@ namespace HSAEnhanced
             }
 
             if (!gs.IsInMainOptionMode()) return false;
+            if (ObservingTeammate)
+            {
+                if (Keys.Enter.Pressed || Bind.END_TURN.Pressed || Bind.FORCE_END_TURN.Pressed
+                    || Bind.SEND_MINION_TO_FACE.Pressed || Bind.SEND_ALL_MINIONS_TO_FACE.Pressed
+                    || Bind.PERFORM_DECK_ACTION.Pressed || (Is2v2 && Bind.BATTLEGROUNDS_DUOS_PASS_CARD.Pressed))
+                { Say(Str.Unavailable); return true; }
+                return false;
+            }
+            if (Is2v2 && Bind.BATTLEGROUNDS_DUOS_PASS_CARD.Pressed) { PassCard(card); return true; }
             if (Keys.Enter.Pressed) { if (card != null) Act(card); return true; }
             if (Bind.FORCE_END_TURN.Pressed) { EndTurn(); return true; }
             if (Bind.END_TURN.Pressed) { AskEndTurn(); return true; }
@@ -366,6 +376,9 @@ namespace HSAEnhanced
                 || gs.GetResponseMode() == GameState.ResponseMode.OPTION_REVERSE_TARGET || Combat.ChoosingTarget(gs))
                 return Speech.S(K.GAMEPLAY_CHOOSE_TARGET_HELP, Keys.Tab.Name, Keys.Enter.Name, Keys.Back.Name);
             if (gs.IsGameOver()) return Speech.S(K.PRESS_KEY_TO_CONTINUE, Keys.Enter.Name);
+            if (Is2v2 && m_mode == Mode.Browse)
+                return Str.Join(Str.Join(Bind.BATTLEGROUNDS_DUOS_SWITCH_TO_TEAMMATES_BOARD.Name, Speech.S(K.BATTLEGROUNDS_DUOS_GAMEPLAY_SWITCH_TO_TEAMMATES_BOARD)),
+                    Str.Join(Bind.BATTLEGROUNDS_DUOS_PASS_CARD.Name, Str.Word("GLOBAL_KEYWORD_BACON_PASS_TEXT")));
             return "";
         }
 
@@ -914,7 +927,7 @@ namespace HSAEnhanced
             if (m_at < 0 || m_at >= m_list.Count) return;
             var lines = CombatCards.Lines(m_list[m_at]);
             var first = lines.Count > 0 ? lines[0] : Str.Clean(m_list[m_at].GetEntity().GetName());
-            var extra = m_mode == Mode.Mulligan ? Marked(m_at) : null;
+            var extra = m_mode == Mode.Mulligan && !ObservingTeammate ? Marked(m_at) : null;
             Say(Str.Join(Speech.S(K.MENU_OPTION_FORMAT, first, m_at + 1, m_list.Count), extra));
         }
         #endregion
@@ -949,6 +962,7 @@ namespace HSAEnhanced
             if (m_list.Count == 0) return false;
             if (Bind.MULLIGAN_MARK_CARD.Pressed)
             {
+                if (ObservingTeammate) { Say(Str.Unavailable); return true; }
                 var card = m_list[m_at];
                 MulliganManager.Get().ToggleHoldState(card);
                 int i = m_at;
@@ -957,6 +971,7 @@ namespace HSAEnhanced
             }
             if (Keys.Enter.Pressed)
             {
+                if (ObservingTeammate) { Say(Str.Unavailable); return true; }
                 var button = Ref.Get(MulliganManager.Get(), "mulliganButton") as NormalButton;
                 if (button != null && button.IsEnabled()) { Log.Info("match: mulligan confirmed"); GameStart.Confirmed = true; Core.Click.Peg(button); m_mode = Mode.Browse; m_list.Clear(); }
                 return true;
@@ -1149,9 +1164,64 @@ namespace HSAEnhanced
         void DeckAction(Card card)
         {
             var e = card == null ? null : card.GetEntity();
-            if (e == null || e.GetZone() != TAG_ZONE.HAND || !e.HasDeckAction() || e.IsPassable()) return;
+            if (e == null) return;
+            if (Is2v2 && e.IsPassable()) { PassCard(card); return; }
+            if (e.GetZone() != TAG_ZONE.HAND || !e.HasDeckAction() || e.IsPassable()) return;
             GAME_TAG keyword = e.IsForgeable() ? GAME_TAG.FORGE : e.IsPrepareable() ? GAME_TAG.PREPARE : GAME_TAG.TRADEABLE;
             Respond(e, keyword);
+        }
+
+        static bool Is2v2 { get { return GameMgr.Get() != null && GameMgr.Get().Is2v2Game(); } }
+
+        static bool ObservingTeammate
+        {
+            get
+            {
+                var d = Is2v2 ? HSDuosViewer.Get() : null;
+                return d != null && d.IsObservingTeammate();
+            }
+        }
+
+        void ToggleTeammateBoard()
+        {
+            var duos = HSDuosViewer.Get();
+            if (duos == null || GS.IsMulliganBusy()) { Say(Str.Unavailable); return; }
+            duos.OnPortalClicked();
+            bool obs = duos.IsObservingTeammate();
+            Log.Info("match: 2v2 board -> " + (obs ? "teammate" : "self"));
+            Say(Speech.S(obs ? K.BATTLEGROUNDS_DUOS_GAMEPLAY_SWITCH_TO_TEAMMATES_BOARD : K.BATTLEGROUNDS_DUOS_GAMEPLAY_SWITCH_TO_PLAYERS_BOARD), true);
+            if (m_mode == Mode.Mulligan)
+            {
+                var cards = obs ? Ref.Get<List<Card>>(duos, "m_teammateMulliganCards") : MulliganCards();
+                m_list = cards == null ? new List<Card>() : new List<Card>(cards);
+                m_at = 0; m_line = 0;
+                if (m_list.Count > 0) ReadListItem();
+            }
+        }
+
+        void PassCard(Card card)
+        {
+            if (ObservingTeammate) { Say(Str.Unavailable); return; }
+            var e = card == null ? null : card.GetEntity();
+            var me = GS.GetFriendlySidePlayer();
+            var portal = me == null ? null : me.GetPassingPortal();
+            if (e == null || portal == null) { Say(Str.Unavailable); return; }
+            if (e.GetZone() != TAG_ZONE.HAND && (e.GetZone() != TAG_ZONE.PLAY || !e.IsMinion() || !e.IsControlledByFriendlySidePlayer()))
+            { Say(Str.Unavailable); return; }
+            int cd = portal.GetTag(GAME_TAG.LOCATION_ACTION_COOLDOWN);
+            if (cd > 0) { Say(Str.Game("GAMEPLAY_PlayErrors_REQ_NOT_IN_COOLDOWN", cd)); return; }
+            bool valid = e.GetZone() == TAG_ZONE.HAND ? e.IsPassable() : GS.IsValidPotentialOptionTarget(portal, e);
+            if (!valid) { Say(WhyNot(e) ?? Str.Join(Str.Clean(e.GetName()), Str.Unavailable)); return; }
+            Log.Info("match: 2v2 pass " + e.GetName());
+            Combat.WhenReady(this, e, () =>
+            {
+                var input = InputManager.Get();
+                if (!input.DoNetworkResponse(portal, true) || !input.DoNetworkResponse(e, true))
+                {
+                    Log.Info("match: 2v2 pass refused " + e.GetName());
+                    SayRefused(e);
+                }
+            });
         }
         #endregion
     }

@@ -111,6 +111,15 @@ namespace HSAEnhanced
             var anchor = (Component)display;
             Add(items, anchor, Text(display.m_chalkboardInfo), null);
             Add(items, anchor, Text(display.m_chalkboardEndInfo), null);
+            if (mission != null && GameUtils.Is2v2Scenario(mission.missionId))
+            {
+                var fc = FriendChallengeMgr.Get();
+                var mate = fc != null && fc.IsChallengeTavernBrawl() ? fc.GetMyOpponent() : null;
+                if (mate != null)
+                    Add(items, anchor, Str.Game("GAMEPLAY_BACON_MULLIGAN_TEAMMATE", FriendUtils.GetUniqueName(mate)), null);
+                else
+                    Add(items, anchor, Str.Word("GLUE_BACON_LOBBY_INVITE_TEAM_TUTORIAL"), () => { Log.Info("brawl: 2v2 invite"); BnetBar.Get().ToggleFriendListShowing(); });
+            }
             if (display.m_numWins != null && display.m_numWins.gameObject.activeInHierarchy)
             {
                 var record = Str.Words(Str.Word("GLUE_WINS"), TBM.GamesWon.ToString());

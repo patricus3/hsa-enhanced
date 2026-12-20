@@ -54,11 +54,29 @@ namespace HSAEnhanced
             }
         }
 
+        static bool s_wasObservingTeammate;
+
+        static bool Check2v2BoardSwap(PowerProcessor pp)
+        {
+            var mgr = GameMgr.Get();
+            if (mgr == null || !mgr.Is2v2Game()) return false;
+            var duos = HSDuosViewer.Get();
+            bool obs = duos != null && duos.IsObservingTeammate();
+            bool swap = pp != null && pp.HasGameStateSwapTaskList();
+            if (obs == s_wasObservingTeammate && !swap) return false;
+            s_wasObservingTeammate = obs;
+            s_last = null;
+            s_arrivedBy.Clear();
+            s_broke.Clear();
+            return true;
+        }
+
         static void Reset(GameState gs)
         {
             s_gs = gs;
             HistoryLog.Reset();
             s_last = null;
+            s_wasObservingTeammate = false;
             s_canSnapshot = s_started = s_turnStarted = s_waitingBanner = s_turnStartPending = false;
             s_prevStep = TAG_STEP.INVALID;
             s_lastTurn = 0;
@@ -81,6 +99,7 @@ namespace HSAEnhanced
             if (gs == null || !Enabled) return;
             var pp = gs.GetPowerProcessor();
             if (pp == null) return;
+            Check2v2BoardSwap(pp);
 
             // the task lists waiting: remembered, so the ones that ran between two frames are not lost
             var queue = pp.GetPowerQueue();
@@ -408,9 +427,10 @@ namespace HSAEnhanced
             s_prevStep = step;
             if (s_last == null) s_canSnapshot = true;
 
+            bool swapped = Check2v2BoardSwap(gs.GetPowerProcessor());
             if (!s_canSnapshot) { Out(lines); return; }
             var now = SnapshotFull(gs);
-            if (canDescribe && s_last != null) lines.Add(Diff(gs, s_last, now, source == null ? 0 : source.GetEntityId(), step, quietDamage));
+            if (canDescribe && s_last != null && !swapped) lines.Add(Diff(gs, s_last, now, source == null ? 0 : source.GetEntityId(), step, quietDamage));
             s_last = now;
             Out(lines);
         }
