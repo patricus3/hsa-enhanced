@@ -662,7 +662,7 @@ namespace HSAEnhanced
             }
             // a card in hand that can also be traded, forged or prepared counts as valid even when its
             // cost is out of reach: then say so, and which key does the other action
-            if (e.GetZone() == TAG_ZONE.HAND && e.HasDeckAction() && !e.IsPassable() && Unaffordable(e))
+            if (e.GetZone() == TAG_ZONE.HAND && CanDeckAction(e) && Unaffordable(e))
             {
                 Log.Info("match: " + e.GetName() + " costs too much to play; deck action only");
                 Say(Str.Join(Str.Word("GAMEPLAY_PlayErrors_REQ_ENOUGH_MANA"), DeckActionHelp(e)));
@@ -721,7 +721,7 @@ namespace HSAEnhanced
         // the game would not take the action: why, in the game's words when it has them
         void SayRefused(Entity e)
         {
-            if (e.GetZone() == TAG_ZONE.HAND && e.HasDeckAction() && !e.IsPassable() && Unaffordable(e))
+            if (e.GetZone() == TAG_ZONE.HAND && CanDeckAction(e) && Unaffordable(e))
             { Say(Str.Join(Str.Word("GAMEPLAY_PlayErrors_REQ_ENOUGH_MANA"), DeckActionHelp(e))); return; }
             if (Unaffordable(e) && e.GetZone() == TAG_ZONE.HAND) { Say(Str.Word("GAMEPLAY_PlayErrors_REQ_ENOUGH_MANA")); return; }
             Say(WhyNot(e) ?? Str.Join(Str.Clean(e.GetName()), Str.Unavailable));
@@ -1161,12 +1161,12 @@ namespace HSAEnhanced
             finally { m_attackingFace = false; }
         }
 
+        static bool CanDeckAction(Entity e) { return e != null && (e.IsTradeable() || e.IsForgeable() || e.IsPrepareable()); }
+
         void DeckAction(Card card)
         {
             var e = card == null ? null : card.GetEntity();
-            if (e == null) return;
-            if (Is2v2 && e.IsPassable()) { PassCard(card); return; }
-            if (e.GetZone() != TAG_ZONE.HAND || !e.HasDeckAction() || e.IsPassable()) return;
+            if (e == null || e.GetZone() != TAG_ZONE.HAND || !CanDeckAction(e)) return;
             GAME_TAG keyword = e.IsForgeable() ? GAME_TAG.FORGE : e.IsPrepareable() ? GAME_TAG.PREPARE : GAME_TAG.TRADEABLE;
             Respond(e, keyword);
         }
