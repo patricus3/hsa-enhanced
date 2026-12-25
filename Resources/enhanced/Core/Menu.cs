@@ -50,6 +50,7 @@ namespace HSAEnhanced.Core
 
         // text read again each time (a live value, such as a checkbox)
         internal void AddOption(Func<string> text, Action click) { m_options.Add(new Option { GetText = text, Click = click }); }
+        internal void AddOption(Func<string> text, Action click, object key) { m_options.Add(new Option { GetText = text, Click = click, Key = key }); }
 
         internal int Count { get { return m_options.Count; } }
 

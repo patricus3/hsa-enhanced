@@ -365,6 +365,7 @@ namespace HSAEnhanced
         internal SceneMgr.Mode Mode;
         readonly bool m_popup;
         Menu m_menu;
+        ScrollbarControl m_adjustingSlider;
         float m_next;
         float m_nextStoryPreview;
         string m_storyPreview;
@@ -383,12 +384,20 @@ namespace HSAEnhanced
         // a popup's title: the text the game names a title or header, else the topmost text
         internal static string PopupTitle(GameObject root)
         {
+            if (root != null && root.GetComponent<SoundOptionsMenu>() != null)
+            {
+                var soundTitle = Speech.S(K.SOUND_OPTIONS_MENU_TITLE);
+                if (!string.IsNullOrEmpty(soundTitle)) return soundTitle;
+            }
             var texts = Ui.TextsUnder(root);
             texts.RemoveAll(t => CardsPopupUI.InCard(t.Key));
             foreach (var t in texts)
             {
                 var name = t.Key == null ? "" : t.Key.name.ToLowerInvariant();
-                if (name.Contains("title") || name.Contains("header") || name.Contains("headline")) return t.Value;
+                var parentName = t.Key == null || t.Key.transform.parent == null ? "" : t.Key.transform.parent.name.ToLowerInvariant();
+                if (name.Contains("title") || name.Contains("header") || name.Contains("headline")
+                    || parentName.Contains("title") || parentName.Contains("header") || parentName.Contains("headline"))
+                    return t.Value;
             }
             var sorted = texts.ConvertAll(t => new GameButton { Target = t.Key, Label = t.Value });
             Ui.SortByScreen(sorted);
@@ -398,6 +407,30 @@ namespace HSAEnhanced
         List<GameButton> Items()
         {
             var found = Root != null ? Ui.ClickablesUnder(Root, null) : Ui.ScreenButtons();
+            var sliderTexts = new HashSet<Component>();
+            var sliderNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (Root != null)
+            {
+                found.RemoveAll(b => b.Target != null && b.Target.GetComponentInParent<ScrollbarControl>() != null);
+                foreach (var slider in Root.GetComponentsInChildren<ScrollbarControl>(false))
+                {
+                    if (slider == null || !slider.isActiveAndEnabled || !slider.gameObject.activeInHierarchy) continue;
+                    CollectSliderTexts(Root, slider, sliderTexts);
+                    var sliderName = SliderName(Root, slider);
+                    if (!Ui.HasWords(sliderName)) continue;
+                    sliderNames.Add(sliderName);
+                    var s = slider;
+                    var labelName = sliderName;
+                    found.Add(new GameButton
+                    {
+                        Target = s,
+                        Key = s,
+                        Label = SliderLabel(labelName, s),
+                        DynamicLabel = () => SliderLabel(labelName, s),
+                        Click = () => BeginSliderAdjust(s)
+                    });
+                }
+            }
             foreach (var b in found)
             {
                 var box = b.Target as CheckBox;
@@ -435,6 +468,7 @@ namespace HSAEnhanced
                 foreach (var t in Ui.TextsUnder(Root))
                 {
                     if (!titleSkipped && t.Value == title) { titleSkipped = true; continue; }
+                    if (sliderTexts.Contains(t.Key) || sliderNames.Contains(t.Value)) continue;
                     if (labels.Contains(t.Value)) continue;
                     var text = t.Value;
                     // Advanced is a group heading in OptionsMenu, not an actionable button.
@@ -443,6 +477,8 @@ namespace HSAEnhanced
                     found.Add(new GameButton { Target = t.Key, Label = text, Click = () => Say(text) });
                 }
                 Ui.SortByScreen(found);
+                var soundOptions = Root == null ? null : Root.GetComponent<SoundOptionsMenu>();
+                if (soundOptions != null) SortSoundOptions(soundOptions, found);
                 // a new player's tip popup (deck styles, reward track): its OK (and any button on it)
                 // closes it the game's way
                 var tip = NewPlayerTip(Dialog());
@@ -507,6 +543,86 @@ namespace HSAEnhanced
             return Str.Join(checkbox, state);
         }
 
+        static int SliderPercent(ScrollbarControl slider)
+        {
+            return slider == null || !slider ? 0 : Mathf.Clamp(Mathf.RoundToInt(slider.GetValue() * 100f), 0, 100);
+        }
+
+        static string SliderLabel(string name, ScrollbarControl slider)
+        {
+            return Str.Join(name, SliderPercent(slider).ToString());
+        }
+
+        static void CollectSliderTexts(GameObject root, ScrollbarControl slider, HashSet<Component> sliderTexts)
+        {
+            var t = slider.transform;
+            for (int up = 0; t != null && (root == null || t != root.transform) && up <= 2; up++, t = t.parent)
+            {
+                if (t.GetComponentsInChildren<ScrollbarControl>(false).Length > 1) break;
+                foreach (var ut in t.GetComponentsInChildren<UberText>(false))
+                    if (ut != null) sliderTexts.Add(ut);
+            }
+        }
+
+        static string KnownSliderName(object owner, ScrollbarControl slider)
+        {
+            if (owner == null || slider == null) return null;
+            if (Ref.Get<ScrollbarControl>(owner, "m_masterVolume") == slider) return Speech.S(K.SOUND_OPTIONS_MENU_MASTER_VOLUME_OPTION);
+            if (Ref.Get<ScrollbarControl>(owner, "m_musicVolume") == slider) return Speech.S(K.SOUND_OPTIONS_MENU_MUSIC_VOLUME_OPTION);
+            if (Ref.Get<ScrollbarControl>(owner, "m_ambienceVolume") == slider) return Speech.S(K.SOUND_OPTIONS_AMBIENT_SOUNDS_VOLUME_OPTION);
+            if (Ref.Get<ScrollbarControl>(owner, "m_dialogVolume") == slider) return Speech.S(K.SOUND_OPTIONS_MENU_DIALOG_VOLUME_OPTION);
+            if (Ref.Get<ScrollbarControl>(owner, "m_soundEffectVolume") == slider) return Speech.S(K.SOUND_OPTIONS_MENU_SOUND_EFFECT_VOLUME_OPTION);
+            return null;
+        }
+
+        static string SliderName(GameObject root, ScrollbarControl slider)
+        {
+            if (root != null)
+            {
+                var known = KnownSliderName(root.GetComponent<SoundOptionsMenu>(), slider)
+                         ?? KnownSliderName(root.GetComponent<OptionsMenu>(), slider);
+                if (Ui.HasWords(known)) return known;
+            }
+            var t = slider.transform;
+            for (int up = 0; t != null && (root == null || t != root.transform) && up <= 2; up++, t = t.parent)
+            {
+                if (t.GetComponentsInChildren<ScrollbarControl>(false).Length > 1) break;
+                foreach (var ut in t.GetComponentsInChildren<UberText>(false))
+                {
+                    if (ut == null || !ut.isActiveAndEnabled) continue;
+                    var s = Ui.ShownText(ut.Text);
+                    if (Ui.HasWords(s)) return s;
+                }
+            }
+            return Ui.LabelOf(slider);
+        }
+
+        static void SortSoundOptions(SoundOptionsMenu sound, List<GameButton> found)
+        {
+            var order = new Component[]
+            {
+                Ref.Get<Component>(sound, "m_masterVolume"),
+                Ref.Get<Component>(sound, "m_musicVolume"),
+                Ref.Get<Component>(sound, "m_ambienceVolume"),
+                Ref.Get<Component>(sound, "m_dialogVolume"),
+                Ref.Get<Component>(sound, "m_soundEffectVolume"),
+                Ref.Get<Component>(sound, "m_monoSound"),
+                Ref.Get<Component>(sound, "m_backgroundSound"),
+                Ref.Get<Component>(sound, "m_resetDefaultsButton"),
+                Ref.Get<Component>(sound, "m_doneButton"),
+                Ref.Get<Component>(sound, "m_backButton"),
+            };
+            var keyed = new List<KeyValuePair<int, GameButton>>();
+            for (int i = 0; i < found.Count; i++)
+            {
+                int rank = Array.IndexOf(order, found[i].Target);
+                keyed.Add(new KeyValuePair<int, GameButton>(rank >= 0 ? rank : order.Length + i, found[i]));
+            }
+            keyed.Sort((a, b) => a.Key.CompareTo(b.Key));
+            found.Clear();
+            foreach (var kv in keyed) found.Add(kv.Value);
+        }
+
         // true when there is something to read; rebuilt at most twice a second, on the same option
         internal override bool Refresh()
         {
@@ -530,7 +646,7 @@ namespace HSAEnhanced
             foreach (var b in items)
             {
                 var button = b;
-                menu.AddOption(button.Label, () =>
+                Action onPress = () =>
                 {
                     Log.Info("press: " + button.Label);
                     var gameMenu = GameMenu.Get();
@@ -540,7 +656,7 @@ namespace HSAEnhanced
                     if (m_popup && options != null && Root == options.gameObject)
                     {
                         if (button.Target is CheckBox) Generic.RequestOptionsOpen(0.75f);
-                        else if (button.Target != options && !(button.Target is DropdownControl)) Generic.CancelOptionsOpen();
+                        else if (button.Target != options && !(button.Target is DropdownControl) && !(button.Target is ScrollbarControl)) Generic.CancelOptionsOpen();
                     }
                     var dropdown = button.Target as DropdownControl;
                     if (dropdown != null)
@@ -550,7 +666,10 @@ namespace HSAEnhanced
                         return;
                     }
                     button.Click();
-                }, button.Label);
+                };
+                var optionKey = button.Key ?? button.Label;
+                if (button.DynamicLabel != null) menu.AddOption(button.DynamicLabel, onPress, optionKey);
+                else menu.AddOption(button.Label, onPress, optionKey);
             }
             // a popup with no Back / Close button of its own on the list (an icon with no text): Close
             if (m_popup && (Dialog() != null || Root != null && Root.GetComponent<PopupRoot>() != null)
@@ -753,10 +872,83 @@ namespace HSAEnhanced
             try { popup.Hide(); } catch (Exception e) { Log.Error(e); }
         }
 
-        internal override bool HandleKey() { return m_menu != null && m_menu.HandleKey(); }
+        ScrollbarControl CurrentSlider()
+        {
+            if (m_menu == null || m_menu.Count == 0) return null;
+            var slider = m_menu.KeyAt(m_menu.Index) as ScrollbarControl;
+            return slider != null && slider && slider.gameObject.activeInHierarchy ? slider : null;
+        }
 
-        internal override string Help() { return m_menu == null ? "" : m_menu.Help(); }
+        void BeginSliderAdjust(ScrollbarControl slider)
+        {
+            if (slider == null || !slider || !slider.gameObject.activeInHierarchy) return;
+            m_adjustingSlider = slider;
+            Say(Speech.S(K.OPTIONS_MENU_ADJUST_VOLUME), true);
+        }
 
-        internal override void Read() { if (m_menu != null) m_menu.StartReading(); }
+        void AdjustSlider(ScrollbarControl slider, int delta)
+        {
+            if (slider == null || !slider || !slider.gameObject.activeInHierarchy) return;
+            int current = SliderPercent(slider);
+            int next = Mathf.Clamp(current + delta, 0, 100);
+            if (next != current)
+            {
+                slider.SetValue(next / 100f);
+                try { var onUpdate = slider.GetUpdateHandler(); if (onUpdate != null) onUpdate(slider.GetValue()); } catch (Exception e) { Log.Error(e); }
+                try { var onFinish = slider.GetFinishHandler(); if (onFinish != null) onFinish(); } catch (Exception e) { Log.Error(e); }
+                Log.Info("slider: " + slider.name + " -> " + next);
+            }
+            Say(next.ToString(), true);
+        }
+
+        internal override bool HandleKey()
+        {
+            if (m_adjustingSlider != null && (!m_adjustingSlider || !m_adjustingSlider.gameObject.activeInHierarchy))
+                m_adjustingSlider = null;
+            if (m_adjustingSlider != null)
+            {
+                if (Keys.Left.Pressed) { AdjustSlider(m_adjustingSlider, -10); return true; }
+                if (Keys.Right.Pressed) { AdjustSlider(m_adjustingSlider, 10); return true; }
+                if (Keys.ShiftLeft.Pressed) { AdjustSlider(m_adjustingSlider, -1); return true; }
+                if (Keys.ShiftRight.Pressed) { AdjustSlider(m_adjustingSlider, 1); return true; }
+                if (Keys.ShiftUp.Pressed) { if (m_menu != null) m_menu.ReadCurrent(); return true; }
+                if (Keys.Enter.Pressed || Keys.Space.Pressed || Keys.Back.Pressed || Keys.Escape.Pressed)
+                {
+                    m_adjustingSlider = null;
+                    if (m_menu != null) m_menu.ReadCurrent();
+                    return true;
+                }
+                if (Keys.Up.Pressed || Keys.Down.Pressed || Keys.Tab.Pressed || Keys.ShiftTab.Pressed || Keys.Home.Pressed || Keys.End.Pressed)
+                    m_adjustingSlider = null;
+            }
+            else
+            {
+                var slider = CurrentSlider();
+                if (slider != null)
+                {
+                    if (Keys.Left.Pressed) { AdjustSlider(slider, -10); return true; }
+                    if (Keys.Right.Pressed) { AdjustSlider(slider, 10); return true; }
+                    if (Keys.ShiftLeft.Pressed) { AdjustSlider(slider, -1); return true; }
+                    if (Keys.ShiftRight.Pressed) { AdjustSlider(slider, 1); return true; }
+                }
+            }
+            return m_menu != null && m_menu.HandleKey();
+        }
+
+        internal override string Help()
+        {
+            if (m_adjustingSlider != null && m_adjustingSlider && m_adjustingSlider.gameObject.activeInHierarchy)
+                return Speech.S(K.OPTIONS_MENU_ADJUST_VOLUME) + ". " + Speech.S(K.PRESS_KEY_ONCE_DONE, Keys.Enter.Name);
+            if (m_menu == null) return "";
+            if (CurrentSlider() != null)
+                return m_menu.Help() + ". " + Speech.S(K.OPTIONS_MENU_ADJUST_VOLUME);
+            return m_menu.Help();
+        }
+
+        internal override void Read()
+        {
+            m_adjustingSlider = null;
+            if (m_menu != null) m_menu.StartReading();
+        }
     }
 }

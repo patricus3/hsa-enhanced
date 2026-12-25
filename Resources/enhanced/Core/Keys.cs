@@ -47,6 +47,7 @@ namespace HSAEnhanced.Core
     {
         internal static readonly Key Up = Key.Of(KeyCode.UpArrow), Down = Key.Of(KeyCode.DownArrow);
         internal static readonly Key Left = Key.Of(KeyCode.LeftArrow), Right = Key.Of(KeyCode.RightArrow);
+        internal static readonly Key ShiftLeft = Key.WithShift(KeyCode.LeftArrow), ShiftRight = Key.WithShift(KeyCode.RightArrow);
         internal static readonly Key Tab = Key.Of(KeyCode.Tab), ShiftTab = Key.WithShift(KeyCode.Tab);
         internal static readonly Key Home = Key.Of(KeyCode.Home), End = Key.Of(KeyCode.End);
         internal static readonly Key PageUp = Key.Of(KeyCode.PageUp), PageDown = Key.Of(KeyCode.PageDown);

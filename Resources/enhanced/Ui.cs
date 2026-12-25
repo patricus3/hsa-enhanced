@@ -14,6 +14,8 @@ namespace HSAEnhanced
     {
         internal Component Target;   // what gets clicked
         internal string Label;
+        internal Func<string> DynamicLabel;
+        internal object Key;
         internal Action Click;
         internal List<string> Lines;
         internal string CardId;      // the card it stands for (I reads its keywords)

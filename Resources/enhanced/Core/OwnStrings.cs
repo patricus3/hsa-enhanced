@@ -23,6 +23,8 @@ namespace HSAEnhanced.Core
             { "ACCESSIBILITY_MENU_HELP_NO_BACK_BUTTON", "Up and down arrows move through the list. {0} chooses" },
             { "ACCESSIBILITY_MENU_HELP_WITH_BACK_BUTTON", "Up and down arrows move through the list. {0} chooses, {1} returns" },
             { "ACCESSIBILITY_PRESS_KEY_TO_GO_BACK", "{0} returns" },
+            { "ACCESSIBILITY_PRESS_KEY_ONCE_DONE", "Press {0} once you're done" },
+            { "ACCESSIBILITY_OPTIONS_MENU_ADJUST_VOLUME", "Use the left and right arrow keys to adjust the volume" },
             { "ACCESSIBILITY_OPTIONS_MENU_CHECKBOX_CHECKED", "on" },
             { "ACCESSIBILITY_OPTIONS_MENU_CHECKBOX_NOT_CHECKED", "off" },
             { "ACCESSIBILITY_SCREEN_MISSION_COMPLETED", "Done" },
