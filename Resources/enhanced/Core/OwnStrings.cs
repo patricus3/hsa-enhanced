@@ -85,6 +85,12 @@ namespace HSAEnhanced.Core
 
         static readonly Dictionary<string, Dictionary<string, string>> Ours = new Dictionary<string, Dictionary<string, string>>
         {
+            { "HSA_ENHANCED_SUNSET_MESSAGE", L(
+                "en", "Patricus Productions is sunsetting Hearthstone Access Enhanced. Arctic Labs makes Hearthstone Maccess, a newer accessibility mod that works much better and is not made by us. On Windows, choose the main-menu option to install it and remove Hearthstone Access Enhanced.",
+                "pl", "Patricus Productions kończy rozwój Hearthstone Access Enhanced. Arctic Labs tworzy Hearthstone Maccess, nowszy mod dostępności, który działa znacznie lepiej i nie jest naszym dziełem. W systemie Windows wybierz opcję w menu głównym, aby go zainstalować i usunąć Hearthstone Access Enhanced.") },
+            { "HSA_ENHANCED_SUNSET_ACTION", L(
+                "en", "Install Hearthstone Maccess and remove Hearthstone Access Enhanced",
+                "pl", "Zainstaluj Hearthstone Maccess i usuń Hearthstone Access Enhanced") },
             { "ACCESSIBILITY_INPUT_KEY_OVERRIDE_LeftBracket", L(
                 "en", "Left bracket", "pl", "Lewy nawias kwadratowy", "de", "Eckige Klammer links", "es", "Corchete izquierdo",
                 "fr", "Crochet gauche", "it", "Parentesi quadra sinistra", "pt", "Colchete esquerdo", "ru", "Левая квадратная скобка",

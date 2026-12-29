@@ -35,7 +35,13 @@ namespace HSAEnhanced
                 Generic.Yield();
                 Focus.PushBase(ui);
                 // the first time the main menu comes after launching: welcome
-                if (!s_welcomed) { s_welcomed = true; Speech.Say(Speech.S("ACCESSIBILITY_WELCOME_TO_HEARTHSTONE")); Log.Info("launch: welcome"); }
+                if (!s_welcomed)
+                {
+                    s_welcomed = true;
+                    Speech.Say(Speech.S("ACCESSIBILITY_WELCOME_TO_HEARTHSTONE"));
+                    Speech.Say(Speech.S("HSA_ENHANCED_SUNSET_MESSAGE"));
+                    Log.Info("launch: welcome; sunset notice");
+                }
                 if (ui.Focused) ui.Read();
             }
             if (s_ui != null) s_ui.Refresh(false);
@@ -90,6 +96,8 @@ namespace HSAEnhanced
             string have = null;
             try { have = ShopUI.Balances(); } catch (Exception e) { Log.Error(e); }
             if (!string.IsNullOrEmpty(have)) menu.AddOption(have, () => Speech.Say(have), "balances");
+            if (Application.platform == RuntimePlatform.WindowsPlayer)
+                menu.AddOption(Speech.S("HSA_ENHANCED_SUNSET_ACTION"), Replacement.Start, "hsa-sunset");
             var k = menu.IndexOfKey(key);
             menu.Index = k >= 0 ? k : at;
             m_menu = menu;

@@ -14,6 +14,14 @@ $Backup = Join-Path $Data 'vanilla'
 . (Join-Path $PSScriptRoot 'common.ps1')
 trap { Log "ERROR: $($_.Exception.Message)"; Remove-Item (Join-Path $Data 'prompt\waiting.txt') -Force -ErrorAction SilentlyContinue; break }   # logged, then passed on (install shows it, the task records it)
 
+# Keep the handoff script and its uninstaller dependencies current when an existing installation
+# rebuilds after a Hearthstone update (without requiring the full source installer to run again).
+$ReplacementDir = Join-Path $Data 'replacement'
+New-Item -ItemType Directory -Force $ReplacementDir | Out-Null
+foreach ($name in 'replace.ps1', 'uninstall.ps1', 'common.ps1') {
+    Copy-Item (Join-Path $PSScriptRoot $name) (Join-Path $ReplacementDir $name) -Force
+}
+
 $Game = Find-Game
 $Managed = Join-Path $Game 'Hearthstone_Data\Managed'
 $GameAsm = Join-Path $Managed 'Assembly-CSharp.dll'

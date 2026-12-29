@@ -6,6 +6,10 @@ Since version 2.0 it is **our own mod from top to bottom**: it no longer needs o
 
 This project is not affiliated with Blizzard Entertainment or with the Hearthstone Access developers. Use it at your own risk.
 
+## Sunset
+
+Patricus Productions is sunsetting Hearthstone Access Enhanced. The newer **Hearthstone Maccess** accessibility mod from Arctic Labs works much better and is not made by us. On Windows, the main menu offers to download and install Maccess, then remove Hearthstone Access Enhanced after the new setup succeeds. Windows reports that setup as unsigned and asks you to approve it. The standalone setup is also available [from Arctic Labs](https://store.arctic-labs.com/api/app-updates/1307bf8b234accfef577f3b52472a212/windows/setup).
+
 ## What it reads
 
 Every screen is a menu or a list: arrows move, Enter acts, Backspace goes back, F1 tells the keys of the screen you are on. Ctrl+F1 reports a problem: type what went wrong and press Enter, and your game logs go to the mod's author.
